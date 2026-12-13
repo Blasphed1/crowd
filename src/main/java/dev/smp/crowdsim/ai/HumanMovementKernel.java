@@ -590,7 +590,8 @@ public final class HumanMovementKernel {
         int foodSlot = pvpActor ? findItemKind(in, actor, ItemKinds.FOOD) : -1;
 
         boolean healing = foodSlot >= 0
-                && in.mealsUsed[actor] < allowance(in, actor, Byte.MAX_VALUE, in.foodCarried) && (CombatGenomeRules.shouldHeal(in, actor) && in.mealCooldown[actor] == 0
+                && in.mealsUsed[actor] < allowance(in, actor, Byte.MAX_VALUE, in.foodCarried)
+                && (CombatGenomeRules.shouldHeal(in, actor) && (in.mealCooldown[actor] == 0 || in.health[actor] <= 4.0f)
                 || held == foodSlot && in.itemUseState[actor] == 1 && in.health[actor] < NpcDamage.MAX_HEALTH);
         boolean potting = false;
         if (pvpActor) {
@@ -877,10 +878,13 @@ public final class HumanMovementKernel {
                     ? (targetVx * (foundTargetX - in.x[actor]) + targetVz * (foundTargetZ - in.z[actor])) / apart : 0.0;
             TacticRules.choose(in, out, actor, targetBusy, fleeing);
         }
-        boolean retreating = aware && (out.tactic[actor] == TacticRules.RETREAT || out.shakenTicks[actor] > 0);
+        boolean retreating = aware && (out.tactic[actor] == TacticRules.RETREAT || out.shakenTicks[actor] > 0)
+                && (healing || potting || apart > 3.2);
         boolean pressing = hasCombatTarget && out.tactic[actor] == TacticRules.PRESS;
 
         if (out.quickDraw[actor] > 0 && out.quickDraw[actor] < Byte.MAX_VALUE) out.quickDraw[actor]++;
+        int bowSlot = pvpActor ? findItemKind(in, actor, ItemKinds.BOW) : -1;
+        if (pvpActor && bowSlot < 0) bowSlot = findItemKind(in, actor, ItemKinds.CROSSBOW);
         int desiredSlot = held;
         int draw = 0;
         if (hasCombatTarget) {
@@ -899,6 +903,10 @@ public final class HumanMovementKernel {
             }
             if (swapSlot >= 0) draw = FighterBrain.AXE_DRAW_TICKS;
         }
+        if (drawing && bowSlot >= 0) {
+            desiredSlot = bowSlot;
+            draw = 0;
+        }
         if (healing) {
             desiredSlot = foodSlot;
             draw = 0;
@@ -913,12 +921,12 @@ public final class HumanMovementKernel {
             if (potionSlot >= 0) desiredSlot = potionSlot;
             draw = 0;
         }
-        if (carting || drawing || crystalling) desiredSlot = held;
+        if (carting || crystalling) desiredSlot = held;
         if (diving) {
             desiredSlot = maceSlot;
             draw = 0;
         }
-        if (held != desiredSlot && (hasCombatTarget || healing || potting || throwing)) {
+        if (held != desiredSlot && (hasCombatTarget || healing || potting || throwing || drawing)) {
             out.hotbarSlot[actor] = (byte) desiredSlot;
             out.dirtyEquipmentMask[actor] |= 1;
 
@@ -966,6 +974,9 @@ public final class HumanMovementKernel {
                 out.itemUseState[actor] = 1;
                 out.itemUseTicks[actor] = (byte) useTicks;
             }
+        } else if (drawing) {
+            out.itemUseState[actor] = 1;
+            out.itemUseTicks[actor] = (byte) Math.min(100, (in.itemUseTicks[actor] & 0xff) + 1);
         } else if (hasCombatTarget) {
             shieldingArrows = targetDrawingBow && apart > reach && in.hasShield[actor] != 0
                     && in.shieldDisabledTicks[actor] == 0;
@@ -1063,8 +1074,11 @@ public final class HumanMovementKernel {
 
                 speed = aware ? -ITEM_USE_SPEED * movementSpeed : 0.0;
                 out.flags[actor] &= ~CrowdState.SPRINTING;
+            } else if (retreating && (healing || potting)) {
+                speed = -WALK_SPEED * movementSpeed;
+                out.flags[actor] &= ~CrowdState.SPRINTING;
             } else if (retreating) {
-                speed = -4.3 * movementSpeed;
+                speed = distance > 6.5 ? -WALK_SPEED * movementSpeed : 0.0;
                 out.flags[actor] &= ~CrowdState.SPRINTING;
             } else if (noticing) {
                 speed = 0.0;
@@ -1358,8 +1372,19 @@ public final class HumanMovementKernel {
             boolean horizBlocked = (Math.abs(steeringVx) > 0.4f && out.vx[actor] == 0.0f)
                     || (Math.abs(steeringVz) > 0.4f && out.vz[actor] == 0.0f);
             boolean stopped = aware && noSlowdown && horizBlocked;
-            dig(in, out, actor, collision, stopped, aware ? Math.sqrt((foundTargetX - in.x[actor]) * (foundTargetX - in.x[actor])
-                    + (foundTargetZ - in.z[actor]) * (foundTargetZ - in.z[actor])) : 0.0);
+            int feetX = floorBlock(out.x[actor]), feetY = floorBlock(out.y[actor]), feetZ = floorBlock(out.z[actor]);
+            boolean canPillarUp = aware && noSlowdown && (horizBlocked || in.pillarTimer[actor] > 0)
+                    && foundTargetY > in.y[actor] + 1.1 && collision != null
+                    && collision.isSolid(feetX, feetY - 1, feetZ)
+                    && !collision.isSolid(feetX, feetY + 2, feetZ)
+                    && in.blocksUsed[actor] < allowance(in, actor, Byte.MAX_VALUE, in.blocksCarried);
+            if (canPillarUp || in.pillarTimer[actor] > 0) {
+                out.digTimer[actor] = 0;
+                pillar(in, out, actor, collision, canPillarUp);
+            } else {
+                dig(in, out, actor, collision, stopped, aware ? Math.sqrt((foundTargetX - in.x[actor]) * (foundTargetX - in.x[actor])
+                        + (foundTargetZ - in.z[actor]) * (foundTargetZ - in.z[actor])) : 0.0);
+            }
             if (horizBlocked && (out.flags[actor] & CrowdState.GROUNDED) != 0 && collision != null
                     && !TerrainCollision.collidesBox(collision, out.x[actor], out.y[actor] + 1.05, out.z[actor])) {
                 out.flags[actor] |= CrowdState.JUMP_REQUESTED;
@@ -1880,7 +1905,7 @@ public final class HumanMovementKernel {
         trackFall(collision, in, out, actor);
 
         int remaining = Math.max(0, in.knockbackTicks[actor] - 1);
-        if (remaining == 0 || grounded && vx * vx + vz * vz < 0.09) {
+        if (remaining == 0 || grounded && vx * vx + vz * vz < 0.015) {
 
             out.vx[actor] = (float) (vx * 20.0);
             out.vz[actor] = (float) (vz * 20.0);

@@ -704,7 +704,8 @@ public final class NpcRuntime {
                 z = (int) Math.floor(state.pillarZ[slot]);
         if (!canPlaceBlockAt(state, slot, world, x, y, z, true)) return;
         org.bukkit.block.Block block = world.getBlockAt(x, y, z);
-        if (!block.getType().isAir() || someoneIn(state, slot, world, x, y, z)) return;
+        if (!block.getType().isAir() || !block.getRelative(0, -1, 0).getType().isSolid()
+                || someoneIn(state, slot, world, x, y, z)) return;
         if (!permanentBlocks) temporaryBlocks.schedule(state.worldIndex[slot], x, y, z, (short) block.getType().ordinal(),
                 (short) buildingBlock(slot).ordinal(), (int) tick, PILLAR_BLOCK_TICKS);
         block.setType(buildingBlock(slot), false);
@@ -757,6 +758,17 @@ public final class NpcRuntime {
                 .multiply(1.0 + 0.005 * ticks);
         org.bukkit.entity.Arrow arrow = world.spawnArrow(new org.bukkit.Location(world, x, y, z), velocity,
                 (float) velocity.length(), spread(state, slot));
+        net.minecraft.world.item.ItemStack bowNms = bowItemFor(slot);
+        if (bowNms != null && !bowNms.isEmpty()) {
+            org.bukkit.inventory.ItemStack bukkitBow = org.bukkit.craftbukkit.inventory.CraftItemStack.asBukkitCopy(bowNms);
+            arrow.setWeapon(bukkitBow);
+            int power = bukkitBow.getEnchantmentLevel(org.bukkit.enchantments.Enchantment.POWER);
+            if (power > 0) arrow.setDamage(2.0 + 0.5 * (power + 1));
+            int punch = bukkitBow.getEnchantmentLevel(org.bukkit.enchantments.Enchantment.PUNCH);
+            if (punch > 0) arrow.setKnockbackStrength(punch);
+            if (bukkitBow.getEnchantmentLevel(org.bukkit.enchantments.Enchantment.FLAME) > 0) arrow.setFireTicks(2000);
+        }
+        arrow.setCritical(true);
         arrow.setPickupStatus(org.bukkit.entity.AbstractArrow.PickupStatus.DISALLOWED);
         arrow.setPersistent(false);
         arrow.addScoreboardTag(ARROW_TAG);
@@ -1212,10 +1224,28 @@ public final class NpcRuntime {
         }
     }
 
+    private net.minecraft.world.item.ItemStack bowItemFor(int slot) {
+        LoadoutRegistry.Kit kit = actorKits[slot];
+        if (kit == null) return net.minecraft.world.item.ItemStack.EMPTY;
+        for (int i = 0; i < CrowdState.HOTBAR_SIZE; i++) {
+            byte kind = kit.hotbarItemKind(i);
+            if (kind == ItemKinds.BOW || kind == ItemKinds.CROSSBOW) return kit.hotbarItem(i);
+        }
+        return net.minecraft.world.item.ItemStack.EMPTY;
+    }
+
     private org.bukkit.Material shooter(int slot) {
-        String key = actorKits[slot] == null ? null : actorKits[slot].supplies().shooter();
+        LoadoutRegistry.Kit kit = actorKits[slot];
+        if (kit != null) {
+            for (int i = 0; i < CrowdState.HOTBAR_SIZE; i++) {
+                byte kind = kit.hotbarItemKind(i);
+                if (kind == ItemKinds.BOW) return org.bukkit.Material.BOW;
+                if (kind == ItemKinds.CROSSBOW) return org.bukkit.Material.CROSSBOW;
+            }
+        }
+        String key = kit == null ? null : kit.supplies().shooter();
         org.bukkit.Material material = key == null ? null : org.bukkit.Material.matchMaterial(key);
-        return material != null ? material : org.bukkit.Material.FLINT_AND_STEEL;
+        return material != null ? material : org.bukkit.Material.BOW;
     }
 
     private org.bukkit.Material buildingBlock(int slot) {

@@ -5,9 +5,9 @@ import dev.smp.crowdsim.state.GenomeTraits;
 public final class TacticRules {
     public static final byte ENGAGE = 0, PRESS = 1, RETREAT = 2;
 
-    private static final int RETREAT_TICKS = 40;
+    private static final int RETREAT_TICKS = 20;
     private static final int PRESS_TICKS = 10;
-    private static final float RETREAT_HEALTH = 12.0f;
+    private static final float RETREAT_HEALTH = 8.0f;
     private static final int OUTNUMBERED_BY = 3;
     private static final int FEARLESS_MORALE = 200;
 
