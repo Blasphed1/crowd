@@ -1,0 +1,10 @@
+# A timed sequence. Run it with /npctest script run entrance, looking at where the NULL should land.
+# Each step is "<seconds> <an /npctest command without the /npctest>".
+# A step starting with ! is any other server command, e.g. "0 !time set night" or "2 !playsound minecraft:ambient.cave master @a".
+steps:
+  - "0 fly null_soldier 12"
+  - "1 fly general_ash"
+  - "1.5 fly general_vant"
+  - "5 order form"
+  - "9 spoke watch"
+  - "14 order free"

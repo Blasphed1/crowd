@@ -1,0 +1,3205 @@
+package dev.smp.crowdsim;
+
+import java.util.UUID;
+import java.util.ArrayList;
+import net.minecraft.network.protocol.Packet;
+import net.minecraft.network.protocol.game.ClientboundMoveEntityPacket;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.damagesource.DamageTypes;
+import net.minecraft.core.registries.Registries;
+import net.kyori.adventure.text.Component;
+import org.bukkit.Bukkit;
+import org.bukkit.Location;
+import org.bukkit.entity.Player;
+import org.bukkit.plugin.Plugin;
+import org.bukkit.scheduler.BukkitTask;
+import org.bukkit.util.Vector;
+import org.bukkit.craftbukkit.entity.CraftPlayer;
+
+public final class NpcRuntime {
+
+    public static final int CAPACITY = RuntimeCapacity.DEFAULT;
+    public static final int MAX_CAPACITY = RuntimeCapacity.MAXIMUM;
+    private static final int MAX_VIEWERS = 128;
+    private static final int ENTITY_BASE = 1_500_000_000;
+    private final Plugin plugin;
+    private final ChunkCollisionListener terrain;
+    private final int capacity;
+    private final CrowdArena arena;
+    private final CrowdSpawner spawner = new CrowdSpawner();
+    private final HumanMovementKernel kernel;
+    private final ActorSpatialGrid viewerGrid;
+    private final PlayerSnapshot players = new PlayerSnapshot(MAX_VIEWERS);
+    private final CollisionWorldCache[] worlds = new CollisionWorldCache[64];
+    private final Player[] viewers = new Player[MAX_VIEWERS];
+    private final ViewerState[] viewerStates = new ViewerState[MAX_VIEWERS];
+    private final ViewerScheduler[] viewerSchedulers = new ViewerScheduler[MAX_VIEWERS];
+    private int resyncTicks = 20;
+    private final double[][] sentX = new double[MAX_VIEWERS][];
+    private final double[][] sentY = new double[MAX_VIEWERS][];
+    private final double[][] sentZ = new double[MAX_VIEWERS][];
+    private final NmsPacketFactory packets = new NmsPacketFactory();
+    private LoadoutRegistry loadouts = new LoadoutRegistry();
+    private Profiles profiles = Profiles.empty();
+
+    private final Profiles.Profile[] actorProfile;
+    private Profiles.Profile pendingProfile;
+    private NullSummoner summoner;
+    private Leaderboard leaderboard;
+    private OrbitalCannon cannon;
+    private Acting acting;
+    private final java.util.BitSet gliding = new java.util.BitSet();
+    private NullOrder.Kind orderKind = NullOrder.Kind.FREE;
+    private java.util.UUID followed;
+    private org.bukkit.World followedWorld;
+    private double anchorX, anchorZ;
+    private float anchorYaw;
+    private int formationSize, ringed = -1;
+    private java.util.UUID victim, spokeVictim;
+    private final NameRegistry names;
+    private final NpcTeamPackets teamPackets = new NpcTeamPackets();
+    private final ActorLoadoutPackets[] actorLoadoutPackets;
+    private final LoadoutRegistry.Kit[] actorKits;
+    private final long[] lastTrapTick;
+
+    private final Component[] killerNames, weaponNames, creditNames;
+    private final long[] creditTick;
+    private final int[] creditSlot, creditEntity;
+    private final boolean[] burningSent;
+    private final EnvironmentSampler environment = new EnvironmentSampler();
+    private final ServerLevel[] levels = new ServerLevel[64];
+    private final PlayerMelee melee = new PlayerMelee(this);
+    private final WorldDamageRouter router = new WorldDamageRouter(this);
+    private boolean deathMessages = true;
+    private int attackingSlot = -1;
+    private final boolean[] viewerTeamReady = new boolean[MAX_VIEWERS];
+    private final MpscHitQueue hits = new MpscHitQueue(4_096);
+    private final MpscHitQueue.Hit hit = new MpscHitQueue.Hit();
+    private final NativeHitDeduplicator nativeHits = new NativeHitDeduplicator(4_096);
+    private NativeHitDeduplicator fallbackHits = new NativeHitDeduplicator(256);
+    private NativeHitDeduplicator earlierFallbackHits = new NativeHitDeduplicator(256);
+    private final HitDebugState hitDebug = new HitDebugState();
+    private final TemporaryBlockRollbackQueue temporaryBlocks = new TemporaryBlockRollbackQueue();
+    private final TemporaryBlockRollbackQueue.Entry temporaryBlockEntry = new TemporaryBlockRollbackQueue.Entry();
+    private int websPerLife;
+    private final java.util.Map<Integer, Long> lastWebbed = new java.util.HashMap<>();
+
+    private final java.util.ArrayDeque<long[]> pearlsInFlight = new java.util.ArrayDeque<>();
+    private final java.util.ArrayDeque<long[]> handsToRestore = new java.util.ArrayDeque<>();
+    private static final int PILLAR_BLOCK_TICKS = 600;
+    private static final double CONVERT_REACH = 48.0;
+    private int pearlIds;
+
+    private final java.util.List<Object[]> arrowsOut = new java.util.ArrayList<>();
+    static final String ARROW_TAG = "crowdsim_arrow";
+    private final java.util.List<Cart> burningCarts = new java.util.ArrayList<>();
+    private float cartPower = 4.0f;
+    private static final int CRYSTAL_OBSIDIAN_TICKS = 200;
+    private final java.util.List<Crystal> crystals = new java.util.ArrayList<>();
+    private float crystalPower = 6.0f;
+    private static final float ANCHOR_POWER = 5.0f;
+    private boolean crystalBreaksBlocks, nullSparesNull = true, nullVendetta = true;
+    private int spokeGuards = 6;
+    private boolean cartBreaksBlocks;
+
+    private boolean permanentBlocks = true;
+
+    private static volatile boolean hunterOfFliers = true;
+
+    private int maceBreach = 4;
+
+    private static final class Cart {
+        int slot, actorId, cartEntity, worldIndex;
+        double x, y, z;
+        long start;
+    }
+
+    private static final int CART_SET_TICKS = 6, CART_SHOT_TICKS = 12, CART_BLAST_TICKS = 16;
+    private final TemporaryWaterRegistry temporaryWater;
+    private final TemporaryWaterRegistry.Cell temporaryWaterCell = new TemporaryWaterRegistry.Cell();
+    private final boolean[] waterMlgActive;
+    private final long[] waterMlgScoopTick;
+    private final long[] waterMlgPlacedTick;
+    private final int[] waterMlgPlacementY;
+    private final byte[] waterMlgSourceSlot;
+    private final byte[] waterMlgEmptySlot;
+    private final NettyHitBridge hitBridge;
+    private BukkitTask task;
+    private long tick, lastTickNanos;
+    private int visibleCap;
+    private final String[] nullSkin = readNullSkin();
+    private boolean nullSoldiers;
+
+    private SkillTier.Mix tierMix, nullTierMix;
+    static final String DEFAULT_TIERS = "lt5:5, ht5:10, lt4:20, ht4:25, lt3:20, ht3:12, lt2:5, ht2:2, lt1:0.8, ht1:0.2";
+    static final String DEFAULT_NULL_TIERS = "ht4:20, lt3:30, ht3:30, lt2:15, ht2:4, lt1:1";
+    private double viewDistance = 64.0;
+    private int nametagLimit = 40;
+    private boolean glint;
+    private final boolean[] namesShown = new boolean[MAX_VIEWERS];
+
+    private final int[] effectsSent = new int[MAX_VIEWERS];
+    private static final int EFFECTS_PER_TICK = 6;
+    private static final double EFFECT_DISTANCE = 32.0;
+    private double spawnRadius = 24.0;
+    private double bandwidthMultiplier = 1.0;
+    private double fullRateRadius = HumanMovementKernel.DEFAULT_FULL_RATE_RADIUS;
+    private int teamMode;
+    private boolean spawnPvp;
+    private boolean randomKitPool;
+    private boolean paused;
+    private short selectedKitId;
+    private boolean nametagsVisible = true;
+    private boolean mortal = true;
+    private int respawnDelayTicks = -1;
+    private int spawnEpoch;
+    private int lootScanCursor;
+
+    public NpcRuntime(Plugin plugin, ChunkCollisionListener terrain) {
+        this.plugin = plugin; this.terrain = terrain;
+
+        int asked = RuntimeCapacity.parse(plugin.getConfig().get("npc-cap"), RuntimeCapacity.MAXIMUM);
+        capacity = RuntimeCapacity.fit(asked, Runtime.getRuntime().maxMemory());
+        if (capacity < asked) plugin.getLogger().warning("Only " + capacity + " of " + asked
+                + " NPCs fit in this server's memory; start it with a larger -Xmx for more.");
+        temporaryWater = new TemporaryWaterRegistry(Math.max(4_096, Math.min(100_000, capacity * 4)));
+        terrain.setTemporaryWaterRegistry(temporaryWater);
+        waterMlgActive = new boolean[capacity];
+        waterMlgScoopTick = new long[capacity];
+        waterMlgPlacedTick = new long[capacity];
+        waterMlgPlacementY = new int[capacity];
+        waterMlgSourceSlot = new byte[capacity];
+        waterMlgEmptySlot = new byte[capacity];
+        java.util.Arrays.fill(waterMlgScoopTick, -1L);
+        java.util.Arrays.fill(waterMlgEmptySlot, (byte) -1);
+        arena = new CrowdArena(capacity);
+        kernel = new HumanMovementKernel(capacity);
+        viewerGrid = new ActorSpatialGrid(capacity);
+        actorLoadoutPackets = new ActorLoadoutPackets[capacity];
+        actorKits = new LoadoutRegistry.Kit[capacity];
+        actorProfile = new Profiles.Profile[capacity];
+        lastTrapTick = new long[capacity];
+        killerNames = new Component[capacity];
+        weaponNames = new Component[capacity];
+        creditNames = new Component[capacity];
+        creditTick = new long[capacity];
+        creditSlot = new int[capacity];
+        creditEntity = new int[capacity];
+        java.util.Arrays.fill(creditSlot, -1);
+        burningSent = new boolean[capacity];
+
+        tierMix = configuredMix("skill.tiers", DEFAULT_TIERS);
+        nullTierMix = configuredMix("skill.null-tiers", DEFAULT_NULL_TIERS);
+
+        visibleCap = Math.max(1, Math.min(capacity, plugin.getConfig().getInt("performance.max-visible", 150)));
+        viewDistance = Math.max(16.0, plugin.getConfig().getDouble("performance.view-distance", 64.0));
+        nametagLimit = plugin.getConfig().getInt("performance.nametag-limit", 40);
+        glint = plugin.getConfig().getBoolean("performance.enchant-glint", false);
+        plugin.getLogger().info("Crowd arena capacity: " + capacity + " NPCs");
+        double configuredFullRateRadius = plugin.getConfig().getDouble("lod.full-rate-radius", fullRateRadius);
+        if (Double.isFinite(configuredFullRateRadius) && configuredFullRateRadius >= 0.0
+                && configuredFullRateRadius <= 512.0) fullRateRadius = configuredFullRateRadius;
+        else plugin.getLogger().warning("lod.full-rate-radius must be between 0 and 512; using " + fullRateRadius);
+        packets.setSkinTexture(plugin.getConfig().getString("skin-texture", ""), plugin.getConfig().getString("skin-signature", ""));
+        java.io.File namesFile = new java.io.File(plugin.getDataFolder(), "names.yml");
+        names = new NameRegistry(org.bukkit.configuration.file.YamlConfiguration.loadConfiguration(namesFile).getStringList("names"), capacity);
+        setNullSoldiers(plugin.getConfig().getBoolean("null-soldiers", false));
+        mortal = plugin.getConfig().getBoolean("combat.mortal", true);
+
+        deathMessages = plugin.getConfig().getBoolean("combat.death-messages", true);
+        respawnDelayTicks = plugin.getConfig().getInt("combat.respawn-delay-ticks", -1);
+        if (respawnDelayTicks < -1 || respawnDelayTicks > 72_000) respawnDelayTicks = -1;
+        arena.current().mortal = arena.next().mortal = mortal;
+        arena.current().respawnDelayTicks = arena.next().respawnDelayTicks = respawnDelayTicks;
+        reloadKits();
+        summoner = new NullSummoner(plugin, this);
+        leaderboard = new Leaderboard(plugin);
+        Bukkit.getPluginManager().registerEvents(summoner, plugin);
+        Bukkit.getPluginManager().registerEvents(new ViewerRefresh(), plugin);
+        cannon = new OrbitalCannon(plugin, terrain::markExternalBlockChange);
+        acting = new Acting(plugin, this);
+        plugin.getServer().getPluginManager().registerEvents(acting, plugin);
+        Bukkit.getPluginManager().registerEvents(cannon, plugin);
+        selectedKitId = loadouts.defaultKitId();
+        crush = new HazardRules.CrushCounter(capacity);
+        bodyRemoved = new boolean[capacity];
+        offhandSent = new byte[capacity];
+        @SuppressWarnings("unchecked") java.util.List<org.bukkit.inventory.ItemStack>[] stacks = new java.util.List[capacity];
+        carried = stacks;
+        dropItems = plugin.getConfig().getBoolean("combat.drop-items", true);
+        setMaxAttackers(plugin.getConfig().getInt("combat.max-attackers-per-player", 3));
+        setSwarmLonePlayer(plugin.getConfig().getBoolean("combat.swarm-lone-player", true));
+        kernel.setSharpFighting(plugin.getConfig().getBoolean("combat.smart-fighting", true));
+        kernel.setNoSlowdown(plugin.getConfig().getBoolean("combat.no-slowdown", true));
+        kernel.setClimbWalls(plugin.getConfig().getBoolean("combat.climb-walls", false));
+        kernel.setPearls(plugin.getConfig().getInt("combat.pearls", 3));
+        websPerLife = Math.max(0, Math.min(Byte.MAX_VALUE, plugin.getConfig().getInt("combat.webs", 2)));
+        kernel.setArrows(plugin.getConfig().getInt("combat.arrows", 4));
+        kernel.setCarts(plugin.getConfig().getInt("combat.carts", 2));
+        kernel.setCreepers(plugin.getConfig().getInt("combat.creeper-moves", 6));
+        loadRegear();
+        resyncTicks = Math.max(0, plugin.getConfig().getInt("viewer.resync-ticks", 20));
+        kernel.setChaseSpread(plugin.getConfig().getBoolean("combat.chase-spread", true));
+        kernel.setSmartTargeting(plugin.getConfig().getBoolean("combat.smart-targeting", true));
+        kernel.setDigging(plugin.getConfig().getBoolean("combat.dig", true), plugin.getConfig().getInt("combat.dig-ticks", 6));
+        digRestoreTicks = Math.max(0, plugin.getConfig().getInt("combat.dig-restore-seconds", 0)) * 20;
+        cartPower = (float) Math.max(1.0, Math.min(8.0, plugin.getConfig().getDouble("combat.cart-power", 4.0)));
+        cartBreaksBlocks = plugin.getConfig().getBoolean("combat.cart-terrain-damage", true);
+        permanentBlocks = plugin.getConfig().getBoolean("combat.permanent-blocks", true);
+        hunterOfFliers = plugin.getConfig().getBoolean("combat.wraiths-hunt-ely-macers", true);
+        maceBreach = Math.max(0, Math.min(5, plugin.getConfig().getInt("combat.mace-breach", 4)));
+        crystalPower = (float) Math.max(1.0, Math.min(8.0, plugin.getConfig().getDouble("combat.crystal-power", 6.0)));
+        crystalBreaksBlocks = plugin.getConfig().getBoolean("combat.crystal-block-damage", false);
+
+        nullSparesNull = !plugin.getConfig().getBoolean("combat.null-blasts-hurt-null", true);
+        nullVendetta = plugin.getConfig().getBoolean("combat.null-vendetta", true);
+        spokeGuards = Math.max(0, Math.min(32, plugin.getConfig().getInt("combat.null-spoke-guards", 6)));
+        kernel.setPots(plugin.getConfig().getInt("combat.pots", 8));
+        hitBridge = new NettyHitBridge(hits, this::slotForEntityId, hitDebug, id -> router.living.stab(id));
+        router.living.mobsAttack = plugin.getConfig().getBoolean("combat.mobs-attack", true);
+    }
+
+    public void start() {
+        Bukkit.getPluginManager().registerEvents(router, plugin);
+        Bukkit.getPluginManager().registerEvents(new PlayerDeathNames(), plugin);
+        router.trackExisting();
+        task = Bukkit.getScheduler().runTaskTimer(plugin, this::tick, 1L, 1L);
+        leaderboard.start();
+    }
+
+    CrowdState state() { return arena.current(); }
+    int actorSlots() { return spawner.activeCount(); }
+    ActorSpatialGrid grid() { return viewerGrid; }
+    int worldIndex(ServerLevel level) { return terrain.worldIndexFor(level.getWorld()); }
+    CollisionWorldCache collisionFor(ServerLevel level) { return terrain.cacheAt(worldIndex(level)); }
+
+    void attribute(int slot, Component killer, Component weapon) { attribute(slot, killer, weapon, true); }
+
+    void attribute(int slot, Component killer, Component weapon, boolean living) {
+        killerNames[slot] = killer;
+        weaponNames[slot] = weapon;
+
+        if (killer != null && living) {
+            creditNames[slot] = killer;
+            creditSlot[slot] = -1;
+            creditTick[slot] = tick;
+        }
+    }
+
+    void flush(int slot) {
+        CrowdState state = arena.current();
+        int events = state.damageEvents[slot];
+        if (events == 0) return;
+        state.damageEvents[slot] = 0;
+        state.flags[slot] &= ~CrowdState.TOTEM_POP_PENDING;
+        if ((events & NpcDamage.EVENT_RESPAWN) != 0) {
+            respawnForViewers(state, slot);
+            events &= ~NpcDamage.EVENT_RESPAWN;
+            if (events == 0) return;
+        }
+        int attacker = state.attackerSlot[slot];
+        if (attacker >= 0 && (events & NpcDamage.EVENT_HURT) != 0) {
+            creditNames[slot] = null;
+            creditSlot[slot] = attacker;
+            creditEntity[slot] = state.entityId[attacker];
+            creditTick[slot] = tick;
+        }
+        boolean dead = (events & NpcDamage.EVENT_DEATH) != 0;
+        boolean drops = dead && dropsKit(state, slot);
+        if (dead && nullVendetta) Vendetta.rouse(state, spawner.activeCount(), slot);
+        if (dead && state.rank[slot] > 0 && state.calmTicks[slot] > 0) remember(state.provokerPlayer[slot]);
+
+        if (dead && creditNames[slot] != null && tick - creditTick[slot] <= 100) leaderboard.credit(creditNames[slot]);
+        int id = state.entityId[slot];
+        if ((events & NpcDamage.EVENT_PEARL) != 0 && state.pearlTimer[slot] > 0) throwPearl(state, slot);
+        if ((events & NpcDamage.EVENT_POT_DRAW) != 0) throwPotion(state, slot);
+        if ((events & NpcDamage.EVENT_BUFF_DRAW) != 0) throwBuff(state, slot);
+        if ((events & NpcDamage.EVENT_POT) != 0) restoreHand(state, slot);
+        if ((events & NpcDamage.EVENT_BOW_DRAW) != 0) showInHand(state, slot, shooter(slot));
+        if ((events & NpcDamage.EVENT_SHOOT) != 0) shootArrow(state, slot);
+        if ((events & NpcDamage.EVENT_CART) != 0 && state.cartTimer[slot] > 0) layRail(state, slot);
+        if ((events & NpcDamage.EVENT_CREEPER) != 0) startCreeperMove(state, slot);
+        if ((events & NpcDamage.EVENT_WEB) != 0) layWeb(state, slot);
+        if ((events & NpcDamage.EVENT_DIG) != 0) digBlock(state, slot);
+        if ((events & NpcDamage.EVENT_PILLAR) != 0) placePillar(state, slot);
+        if ((events & (NpcDamage.EVENT_WIND | NpcDamage.EVENT_SMASH)) != 0) {
+            org.bukkit.World world = terrain.worldAt(state.worldIndex[slot]);
+            if (world != null) {
+                org.bukkit.Location at = new org.bukkit.Location(world, state.x[slot], state.y[slot], state.z[slot]);
+                boolean launch = (events & NpcDamage.EVENT_WIND) != 0;
+                world.playSound(at, launch ? org.bukkit.Sound.ENTITY_WIND_CHARGE_WIND_BURST
+                        : org.bukkit.Sound.ITEM_MACE_SMASH_GROUND_HEAVY, 1.0f, 1.0f);
+                if (launch) world.spawnParticle(org.bukkit.Particle.GUST_EMITTER_SMALL, at, 1);
+            }
+        }
+        if ((events & NpcDamage.EVENT_CRYSTAL) != 0 && state.crystalTimer[slot] > 0) layObsidian(state, slot);
+        if ((events & NpcDamage.EVENT_ROCKET) != 0) {
+            org.bukkit.World world = terrain.worldAt(state.worldIndex[slot]);
+            if (world != null) world.playSound(new org.bukkit.Location(world, state.x[slot], state.y[slot], state.z[slot]),
+                    org.bukkit.Sound.ENTITY_FIREWORK_ROCKET_LAUNCH, 1.5f, 1.0f);
+        }
+        for (int v = 0; v < MAX_VIEWERS; v++) {
+            Player viewer = viewers[v];
+            if (viewer == null || !viewer.isOnline() || viewerStates[v] == null
+                    || !viewerStates[v].isVisible(slot, id)) continue;
+            if ((events & NpcDamage.EVENT_BLOCKED) != 0)
+                send(viewer, packets.shieldBlock(state.x[slot], state.y[slot] + 1.0, state.z[slot], tick * 31L + id));
+            if ((events & NpcDamage.EVENT_TOTEM) != 0) send(viewer, packets.totemPop(id));
+            if ((events & NpcDamage.EVENT_PEARL_LAND) != 0) {
+                send(viewer, packets.pearlLand(state.x[slot], state.y[slot], state.z[slot], tick * 31L + id));
+
+                sendExactPosition(v, viewer, state, slot);
+            }
+            if ((events & NpcDamage.EVENT_POT) != 0 && mayShowEffect(v, state, slot))
+                send(viewer, packets.potionSplash(state.x[slot], state.y[slot], state.z[slot]));
+            if ((events & (NpcDamage.EVENT_HURT | NpcDamage.EVENT_DEATH)) != 0) {
+                send(viewer, packets.hurt(id, state.yaw[slot]));
+                send(viewer, packets.hurtSound(state.x[slot], state.y[slot] + 1.0, state.z[slot], dead, tick * 31L + id));
+            }
+            if (dead) {
+                send(viewer, teamPackets.membershipPacket(NpcTeamPackets.DEAD_TEAM, java.util.List.of(npcName(slot))));
+                send(viewer, packets.deathPose(id));
+                if (drops) send(viewer, packets.stripped(id));
+            }
+        }
+        if (dead && deathMessages) announceDeath(state, slot);
+        if (dead) dropInventory(state, slot);
+    }
+
+    private void throwBuff(CrowdState state, int slot) {
+        var type = switch (state.buffKind[slot]) {
+            case CrowdState.BUFF_STRENGTH -> net.minecraft.world.item.alchemy.Potions.STRONG_STRENGTH;
+            case CrowdState.BUFF_SPEED -> net.minecraft.world.item.alchemy.Potions.STRONG_SWIFTNESS;
+            default -> net.minecraft.world.item.alchemy.Potions.FIRE_RESISTANCE;
+        };
+        var potion = net.minecraft.world.item.alchemy.PotionContents.createItemStack(
+                net.minecraft.world.item.Items.SPLASH_POTION, type);
+        int bottle = 1_400_000_000 + (pearlIds++ & 0xffff);
+        double x = state.x[slot], y = state.y[slot] + 1.9, z = state.z[slot];
+        Vec3 velocity = new Vec3(state.vx[slot] / 20.0, 0.0, state.vz[slot] / 20.0);
+        int id = state.entityId[slot];
+        for (int v = 0; v < MAX_VIEWERS; v++) {
+            Player viewer = viewers[v];
+            if (viewer == null || !viewer.isOnline() || viewerStates[v] == null
+                    || !viewerStates[v].isVisible(slot, id)) continue;
+            send(viewer, packets.mainHand(id, potion));
+            send(viewer, packets.swing(id));
+            if (!mayShowEffect(v, state, slot)) continue;
+            send(viewer, packets.potion(bottle, x, y, z, velocity));
+            send(viewer, packets.thrownItem(bottle, potion));
+        }
+        pearlsInFlight.add(new long[] {bottle, tick + 8});
+    }
+
+    private void throwPotion(CrowdState state, int slot) {
+        var potion = net.minecraft.world.item.alchemy.PotionContents.createItemStack(
+                net.minecraft.world.item.Items.SPLASH_POTION, net.minecraft.world.item.alchemy.Potions.STRONG_HEALING);
+        int bottle = 1_400_000_000 + (pearlIds++ & 0xffff);
+        double x = state.x[slot], y = state.y[slot] + 1.9, z = state.z[slot];
+
+        Vec3 velocity = new Vec3(state.vx[slot] / 20.0, 0.0, state.vz[slot] / 20.0);
+        int id = state.entityId[slot];
+        for (int v = 0; v < MAX_VIEWERS; v++) {
+            Player viewer = viewers[v];
+            if (viewer == null || !viewer.isOnline() || viewerStates[v] == null
+                    || !viewerStates[v].isVisible(slot, id)) continue;
+            send(viewer, packets.mainHand(id, potion));
+            send(viewer, packets.swing(id));
+
+            if (!mayShowEffect(v, state, slot)) continue;
+            send(viewer, packets.potion(bottle, x, y, z, velocity));
+            send(viewer, packets.thrownItem(bottle, potion));
+        }
+        pearlsInFlight.add(new long[] {bottle, tick + HumanMovementKernel.POT_THROW_TICKS});
+    }
+
+    private void restoreHand(CrowdState state, int slot) {
+        var held = actorKits[slot] == null ? net.minecraft.world.item.ItemStack.EMPTY
+                : actorKits[slot].hotbarItem(state.hotbarSlot[slot] & 0xff);
+        var item = held == null ? net.minecraft.world.item.ItemStack.EMPTY : ActorLoadoutPackets.shown(held, glint);
+        forViewersOf(state, slot, viewer -> send(viewer, packets.mainHand(state.entityId[slot], item)));
+    }
+
+    private int digRestoreTicks;
+
+    private void digBlock(CrowdState state, int slot) {
+        org.bukkit.World world = terrain.worldAt(state.worldIndex[slot]);
+        if (world == null) return;
+        int x = state.digX[slot], y = state.digY[slot], z = state.digZ[slot];
+        if (!world.isChunkLoaded(x >> 4, z >> 4)) return;
+        org.bukkit.block.Block block = world.getBlockAt(x, y, z);
+        org.bukkit.Material type = block.getType();
+        if (type.isAir()) return;
+        float hardness = type.getHardness();
+        if (hardness < 0.0f || type == org.bukkit.Material.BEDROCK) {
+            state.digStuck[slot] = -100;
+            return;
+        }
+        int needed = Math.min(120, Math.round(hardness * 6.0f));
+        if (state.digCharged[slot] == 0 && needed > 6) {
+            state.digCharged[slot] = 1;
+            state.digTimer[slot] = (byte) Math.min(120, needed - 6);
+            return;
+        }
+        if (digRestoreTicks > 0) temporaryBlocks.schedule(state.worldIndex[slot], x, y, z, (short) type.ordinal(),
+                (short) org.bukkit.Material.AIR.ordinal(), (int) tick, digRestoreTicks);
+        org.bukkit.Location at = new org.bukkit.Location(world, x + 0.5, y + 0.5, z + 0.5);
+        world.spawnParticle(org.bukkit.Particle.BLOCK, at, 16, 0.3, 0.3, 0.3, block.getBlockData());
+        world.playSound(at, block.getBlockData().getSoundGroup().getBreakSound(), 1.0f, 0.8f);
+        block.setType(org.bukkit.Material.AIR, false);
+        terrain.markExternalBlockChange(block);
+        state.digCharged[slot] = 0;
+    }
+
+    private void placePillar(CrowdState state, int slot) {
+        org.bukkit.World world = terrain.worldAt(state.worldIndex[slot]);
+        if (world == null) return;
+        int x = (int) Math.floor(state.pillarX[slot]), y = (int) Math.floor(state.pillarY[slot]),
+                z = (int) Math.floor(state.pillarZ[slot]);
+        if (!world.isChunkLoaded(x >> 4, z >> 4)) return;
+        org.bukkit.block.Block block = world.getBlockAt(x, y, z);
+        if (!block.getType().isAir() || someoneIn(state, slot, world, x, y, z)) return;
+        if (!permanentBlocks) temporaryBlocks.schedule(state.worldIndex[slot], x, y, z, (short) block.getType().ordinal(),
+                (short) buildingBlock(slot).ordinal(), (int) tick, PILLAR_BLOCK_TICKS);
+        block.setType(buildingBlock(slot), false);
+        terrain.markExternalBlockChange(block);
+        world.playSound(block.getLocation(), org.bukkit.Sound.BLOCK_STONE_PLACE, 1.0f, 0.8f);
+        showInHand(state, slot, buildingBlock(slot));
+        handsToRestore.add(new long[] {slot, state.entityId[slot], tick + 12});
+    }
+
+    private boolean someoneIn(CrowdState state, int placer, org.bukkit.World world, int x, int y, int z) {
+        int worldIndex = state.worldIndex[placer];
+        for (int i = 0; i < spawner.activeCount(); i++) {
+            if (i == placer || (state.flags[i] & (CrowdState.ACTIVE | CrowdState.DEAD)) != CrowdState.ACTIVE
+                    || state.worldIndex[i] != worldIndex) continue;
+            if ((int) Math.floor(state.x[i]) != x || (int) Math.floor(state.z[i]) != z) continue;
+            int feet = (int) Math.floor(state.y[i] + 0.05);
+            if (feet == y || feet + 1 == y) return true;
+        }
+        for (Player player : world.getPlayers()) {
+            org.bukkit.Location at = player.getLocation();
+            if (at.getBlockX() != x || at.getBlockZ() != z) continue;
+            int feet = at.getBlockY();
+            if (feet == y || feet + 1 == y) return true;
+        }
+        return false;
+    }
+
+    private void restorePlacingHands() {
+        while (!handsToRestore.isEmpty() && handsToRestore.peekFirst()[2] <= tick) {
+            long[] hand = handsToRestore.pollFirst();
+            CrowdState state = arena.current();
+            if (state.entityId[(int) hand[0]] == (int) hand[1]) restoreHand(state, (int) hand[0]);
+        }
+    }
+
+    private void shootArrow(CrowdState state, int slot) {
+        restoreHand(state, slot);
+        org.bukkit.World world = terrain.worldAt(state.worldIndex[slot]);
+        if (world == null || Double.isNaN(state.shotY[slot])) return;
+        double dx = state.shotX[slot] - state.x[slot], dz = state.shotZ[slot] - state.z[slot];
+        double flat = Math.sqrt(dx * dx + dz * dz);
+        if (flat < 1.0) return;
+
+        double x = state.x[slot] + dx / flat * 0.9, y = state.y[slot] + 1.5, z = state.z[slot] + dz / flat * 0.9;
+        if (!world.isChunkLoaded((int) Math.floor(x) >> 4, (int) Math.floor(z) >> 4)) return;
+        double ticks = (flat - 0.9) / 2.8;
+
+        org.bukkit.util.Vector velocity = new org.bukkit.util.Vector((state.shotX[slot] - x) / ticks,
+                (state.shotY[slot] + 1.0 - y) / ticks + 0.025 * ticks, (state.shotZ[slot] - z) / ticks)
+                .multiply(1.0 + 0.005 * ticks);
+        org.bukkit.entity.Arrow arrow = world.spawnArrow(new org.bukkit.Location(world, x, y, z), velocity,
+                (float) velocity.length(), spread(state, slot));
+        arrow.setPickupStatus(org.bukkit.entity.AbstractArrow.PickupStatus.DISALLOWED);
+        arrow.setPersistent(false);
+        arrow.addScoreboardTag(ARROW_TAG);
+        arrowsOut.add(new Object[] {arrow, tick + 100});
+        forViewersOf(state, slot, viewer -> send(viewer, packets.bowShot(x, y, z, tick * 31L + slot)));
+    }
+
+    private static float spread(CrowdState state, int slot) {
+        SkillTier tier = SkillTier.of(state, slot);
+        return tier == null ? 2.0f : (float) (7.0
+                - 6.0 * tier.in(SkillTier.Discipline.BOW, state.combatSkillGenome[slot]).level());
+    }
+
+    private void layRail(CrowdState state, int slot) {
+        org.bukkit.World world = terrain.worldAt(state.worldIndex[slot]);
+        if (world == null) return;
+        int x = (int) Math.floor(state.cartX[slot]), y = (int) Math.floor(state.cartY[slot]),
+                z = (int) Math.floor(state.cartZ[slot]);
+        if (!world.isChunkLoaded(x >> 4, z >> 4)) return;
+        org.bukkit.block.Block block = world.getBlockAt(x, y, z);
+        if (!block.getType().isAir() || !block.getRelative(0, -1, 0).getType().isSolid()) return;
+        temporaryBlocks.schedule(state.worldIndex[slot], x, y, z, (short) block.getType().ordinal(),
+                (short) org.bukkit.Material.RAIL.ordinal(), (int) tick, CART_BLAST_TICKS + 20);
+        block.setType(org.bukkit.Material.RAIL, false);
+        terrain.markExternalBlockChange(block);
+        Cart cart = new Cart();
+        cart.slot = slot;
+        cart.actorId = state.entityId[slot];
+        cart.cartEntity = 1_400_000_000 + (pearlIds++ & 0xffff);
+        cart.worldIndex = state.worldIndex[slot];
+        cart.x = x + 0.5;
+        cart.y = y;
+        cart.z = z + 0.5;
+        cart.start = tick;
+        burningCarts.add(cart);
+        showInHand(state, slot, org.bukkit.Material.RAIL);
+    }
+
+    private void burnCarts() {
+        for (var it = burningCarts.iterator(); it.hasNext(); ) {
+            Cart cart = it.next();
+            CrowdState state = arena.current();
+            long age = tick - cart.start;
+            boolean alive = state.entityId[cart.slot] == cart.actorId
+                    && (state.flags[cart.slot] & (CrowdState.ACTIVE | CrowdState.DEAD)) == CrowdState.ACTIVE;
+            org.bukkit.World world = terrain.worldAt(cart.worldIndex);
+
+            if (!alive || world == null) {
+                pearlsInFlight.add(new long[] {cart.cartEntity, tick});
+                pullRail(world, cart);
+                it.remove();
+                continue;
+            }
+            if (age == CART_SET_TICKS) {
+                forViewersOf(state, cart.slot, viewer -> send(viewer, packets.tntCart(cart.cartEntity,
+                        cart.x, cart.y + 0.0625, cart.z)));
+                showInHand(state, cart.slot, org.bukkit.Material.TNT_MINECART);
+            } else if (age == CART_SHOT_TICKS) {
+                org.bukkit.Material lighter = shooter(cart.slot);
+                showInHand(state, cart.slot, lighter);
+                if (lighter == org.bukkit.Material.FLINT_AND_STEEL) {
+
+                    forViewersOf(state, cart.slot, viewer -> send(viewer, packets.swing(state.entityId[cart.slot])));
+                    if (world != null) {
+                        world.playSound(new org.bukkit.Location(world, cart.x, cart.y, cart.z),
+                                org.bukkit.Sound.ITEM_FLINTANDSTEEL_USE, 1.0f, 1.0f);
+                        world.spawnParticle(org.bukkit.Particle.FLAME, cart.x, cart.y + 0.5, cart.z, 12, 0.2, 0.1, 0.2, 0.01);
+                    }
+                    continue;
+                }
+                double x = state.x[cart.slot], y = state.y[cart.slot] + 1.5, z = state.z[cart.slot];
+                int arrow = 1_400_000_000 + (pearlIds++ & 0xffff);
+                int ticks = CART_BLAST_TICKS - CART_SHOT_TICKS;
+                Vec3 velocity = new Vec3((cart.x - x) / ticks, (cart.y + 0.4 - y) / ticks, (cart.z - z) / ticks);
+                forViewersOf(state, cart.slot, viewer -> {
+                    send(viewer, packets.arrow(arrow, x, y, z, velocity));
+                    send(viewer, packets.bowShot(x, y, z, tick * 31L + arrow));
+                });
+                pearlsInFlight.add(new long[] {arrow, tick + ticks});
+            } else if (age >= CART_BLAST_TICKS) {
+                pearlsInFlight.add(new long[] {cart.cartEntity, tick});
+                pullRail(world, cart);
+                it.remove();
+                org.bukkit.Location at = new org.bukkit.Location(world, cart.x, cart.y + 0.5, cart.z);
+                world.createExplosion(at, cartPower, false, cartBreaksBlocks);
+                router.cartBlast(world, at.getX(), at.getY(), at.getZ(), cartPower, spared(state, cart.slot));
+                restoreHand(state, cart.slot);
+            }
+        }
+    }
+
+    private static final class CreeperMove {
+        int slot, actorId, worldIndex;
+        CreeperTech.Move move;
+        long start;
+        double fromX, fromY, fromZ, aimX, aimY, aimZ, dirX, dirZ;
+        int creeperA = -1, creeperB = -1, tntA = -1, tntB = -1;
+        boolean launched, launchedB, fired;
+        int flight, lobAt, blastAt;
+        double px, py, pz, vx, vy, vz;
+    }
+
+    private final java.util.List<CreeperMove> creeperMoves = new java.util.ArrayList<>();
+    private static final double CREEPER_BLAST = 3.0, TNT_BLAST = 4.0;
+
+    private void startCreeperMove(CrowdState state, int slot) {
+        org.bukkit.World world = terrain.worldAt(state.worldIndex[slot]);
+        if (world == null || state.creeperMove[slot] <= 0
+                || state.creeperMove[slot] >= CreeperTech.Move.values().length) return;
+        CreeperMove go = new CreeperMove();
+        go.slot = slot;
+        go.actorId = state.entityId[slot];
+        go.worldIndex = state.worldIndex[slot];
+        go.move = CreeperTech.Move.values()[state.creeperMove[slot]];
+
+        go.start = tick + 1;
+        go.fromX = state.x[slot];
+        go.fromY = state.y[slot];
+        go.fromZ = state.z[slot];
+        go.aimX = state.creeperX[slot];
+        go.aimY = state.creeperY[slot];
+        go.aimZ = state.creeperZ[slot];
+        double dx = go.aimX - go.fromX, dz = go.aimZ - go.fromZ, d = Math.max(1.0e-6, Math.hypot(dx, dz));
+        go.dirX = dx / d;
+        go.dirZ = dz / d;
+        double apart = d;
+        boolean lob = go.move != CreeperTech.Move.CANNON || apart > 9.0;
+        go.flight = CreeperTech.flightTicks(apart, lob) + (go.move == CreeperTech.Move.DOUBLE_CANNON ? 6 : 0);
+
+        go.lobAt = go.move == CreeperTech.Move.CANNON && !lob ? 3 : go.move == CreeperTech.Move.DOUBLE_CANNON ? 16 : 10;
+        go.blastAt = go.lobAt + 8;
+        if (go.move == CreeperTech.Move.TNT_CANNON) {
+
+            long h = go.actorId * 0x9E3779B97F4A7C15L + tick;
+            go.aimX += ((h >>> 8 & 0xff) / 255.0 - 0.5) * 4.0;
+            go.aimZ += ((h >>> 20 & 0xff) / 255.0 - 0.5) * 4.0;
+        }
+        creeperMoves.add(go);
+    }
+
+    private int ephemeral() { return 1_400_000_000 + (pearlIds++ & 0xffff); }
+
+    private void runCreeperMoves() {
+        for (var it = creeperMoves.iterator(); it.hasNext(); ) {
+            CreeperMove go = it.next();
+            CrowdState state = arena.current();
+            long age = tick - go.start;
+            org.bukkit.World world = terrain.worldAt(go.worldIndex);
+            boolean alive = state.entityId[go.slot] == go.actorId
+                    && (state.flags[go.slot] & (CrowdState.ACTIVE | CrowdState.DEAD)) == CrowdState.ACTIVE;
+
+            if (!alive || world == null || age > 120) {
+                for (int id : new int[] {go.creeperA, go.creeperB, go.tntA, go.tntB})
+                    if (id >= 0) pearlsInFlight.add(new long[] {id, tick});
+                it.remove();
+                continue;
+            }
+            if (go.move == CreeperTech.Move.WEB) { web(state, go, world, age, it); continue; }
+            if (go.move == CreeperTech.Move.JUMP_PAD) { jumpPad(state, go, world, age, it); continue; }
+            if (go.move == CreeperTech.Move.CREEPER_THROW) { throwCreeper(state, go, world, age, it); continue; }
+            cannon(state, go, world, age, it);
+        }
+    }
+
+    private void showAt(CrowdState state, CreeperMove go, Packet<?> packet) {
+        forViewersOf(state, go.slot, viewer -> send(viewer, packet));
+    }
+
+    private void remove(int id) { if (id >= 0) pearlsInFlight.add(new long[] {id, tick}); }
+
+    private void cannon(CrowdState state, CreeperMove go, org.bukkit.World world, long age,
+                        java.util.Iterator<CreeperMove> it) {
+        boolean tntOnly = go.move == CreeperTech.Move.TNT_CANNON;
+        double cx = go.fromX + go.dirX * 2.0, cz = go.fromZ + go.dirZ * 2.0, cy = go.fromY;
+        double sideX = -go.dirZ * 2.5, sideZ = go.dirX * 2.5;
+        if (age == 0) {
+            go.creeperA = ephemeral();
+            if (tntOnly) {
+                go.tntA = ephemeral();
+                showAt(state, go, packets.primedTnt(go.tntA, cx, cy, cz, Vec3.ZERO));
+                showInHand(state, go.slot, org.bukkit.Material.TNT);
+            } else {
+                showAt(state, go, packets.creeper(go.creeperA, cx, cy, cz));
+                showInHand(state, go.slot, org.bukkit.Material.CREEPER_SPAWN_EGG);
+                if (go.move == CreeperTech.Move.DOUBLE_CANNON) {
+                    go.creeperB = ephemeral();
+                    showAt(state, go, packets.creeper(go.creeperB, cx + sideX, cy, cz + sideZ));
+                }
+            }
+            forViewersOf(state, go.slot, viewer -> send(viewer, packets.swing(go.actorId)));
+        }
+
+        if (age == go.lobAt - 1 && !tntOnly) {
+            go.tntA = ephemeral();
+            showAt(state, go, packets.primedTnt(go.tntA, cx + go.dirX, cy, cz + go.dirZ, Vec3.ZERO));
+            showInHand(state, go.slot, org.bukkit.Material.TNT);
+        }
+        if (tntOnly && age == go.lobAt - 1) {
+            go.tntB = ephemeral();
+            showAt(state, go, packets.primedTnt(go.tntB, cx + go.dirX, cy, cz + go.dirZ, Vec3.ZERO));
+        }
+        if (age == go.lobAt && !go.launched) {
+            go.launched = true;
+
+            blastAt(state, go, world, cx, cy + 0.5, cz, tntOnly ? (float) TNT_BLAST : (float) CREEPER_BLAST);
+            if (go.move == CreeperTech.Move.DOUBLE_CANNON)
+                blastAt(state, go, world, cx + sideX, cy + 0.5, cz + sideZ, (float) CREEPER_BLAST);
+            remove(go.creeperA); remove(go.creeperB);
+            if (tntOnly) remove(go.tntA);
+            int thrown = tntOnly ? go.tntB : go.tntA;
+            remove(thrown);
+            go.tntA = ephemeral();
+            double sx = cx + go.dirX, sy = cy + 0.5, sz = cz + go.dirZ;
+            double[] v = CreeperTech.lob(go.aimX - sx, go.aimY + 0.5 - sy, go.aimZ - sz, go.flight);
+            showAt(state, go, packets.primedTnt(go.tntA, sx, sy, sz, new Vec3(v[0], v[1], v[2])));
+            restoreHand(state, go.slot);
+            if (go.move == CreeperTech.Move.DUNK) {
+
+                go.tntB = ephemeral();
+                double[] w = CreeperTech.lob(go.aimX - sx, go.aimY + 0.5 - sy, go.aimZ - sz, go.flight + 8);
+                showAt(state, go, packets.primedTnt(go.tntB, sx, sy, sz, new Vec3(w[0], w[1], w[2])));
+            }
+        }
+        if (go.launched && !go.fired && age >= go.lobAt + go.flight) {
+            go.fired = true;
+            remove(go.tntA);
+            blastAt(state, go, world, go.aimX, go.aimY + 0.5, go.aimZ, (float) TNT_BLAST);
+        }
+        if (go.move == CreeperTech.Move.DUNK && go.fired && !go.launchedB && age >= go.lobAt + go.flight + 8) {
+            go.launchedB = true;
+            remove(go.tntB);
+            blastAt(state, go, world, go.aimX, go.aimY + 0.5, go.aimZ, (float) TNT_BLAST);
+        }
+        if (go.fired && (go.move != CreeperTech.Move.DUNK || go.launchedB)) it.remove();
+    }
+
+    private void throwCreeper(CrowdState state, CreeperMove go, org.bukkit.World world, long age,
+                              java.util.Iterator<CreeperMove> it) {
+        final int hitAt = 6;
+        if (age == 0) {
+            go.px = go.fromX + go.dirX * 1.5;
+            go.py = go.fromY;
+            go.pz = go.fromZ + go.dirZ * 1.5;
+            go.creeperA = ephemeral();
+            showAt(state, go, packets.creeper(go.creeperA, go.px, go.py, go.pz));
+            showInHand(state, go.slot, org.bukkit.Material.CREEPER_SPAWN_EGG);
+            forViewersOf(state, go.slot, viewer -> send(viewer, packets.swing(go.actorId)));
+        }
+        if (age == hitAt) {
+
+            forViewersOf(state, go.slot, viewer -> send(viewer, packets.swing(go.actorId)));
+            restoreHand(state, go.slot);
+            go.py += 0.6;
+            double[] v = CreeperTech.lob(go.aimX - go.px, go.aimY + 0.3 - go.py, go.aimZ - go.pz, go.flight);
+            go.vx = v[0]; go.vy = v[1]; go.vz = v[2];
+            world.playSound(new org.bukkit.Location(world, go.px, go.py, go.pz), org.bukkit.Sound.ENTITY_CREEPER_PRIMED, 1.0f, 1.0f);
+        }
+        if (age > hitAt && age <= hitAt + go.flight) {
+            go.vy -= 0.04;
+            go.px += go.vx; go.py += go.vy; go.pz += go.vz;
+            go.vx *= 0.98; go.vy *= 0.98; go.vz *= 0.98;
+            final double x = go.px, y = go.py, z = go.pz;
+            showAt(state, go, packets.teleport(go.creeperA, x, y, z));
+        }
+        if (age >= hitAt + go.flight) {
+            remove(go.creeperA);
+            blastAt(state, go, world, go.aimX, go.aimY + 0.5, go.aimZ, (float) CREEPER_BLAST);
+            it.remove();
+        }
+    }
+
+    private void layWeb(CrowdState state, int slot) {
+        org.bukkit.World world = terrain.worldAt(state.worldIndex[slot]);
+        if (world == null) return;
+        int x = (int) Math.floor(state.creeperX[slot]), y = (int) Math.floor(state.creeperY[slot]), z = (int) Math.floor(state.creeperZ[slot]);
+        if (!world.isChunkLoaded(x >> 4, z >> 4)) return;
+        for (int dy = 0; dy <= 1; dy++) {
+            org.bukkit.block.Block block = world.getBlockAt(x, y + dy, z);
+            if (!block.getType().isAir()) continue;
+            temporaryBlocks.schedule(state.worldIndex[slot], x, y + dy, z, (short) block.getType().ordinal(),
+                    (short) org.bukkit.Material.COBWEB.ordinal(), (int) tick, 80);
+            block.setType(org.bukkit.Material.COBWEB, false);
+            terrain.markExternalBlockChange(block);
+        }
+        int id = state.entityId[slot];
+        forViewersOf(state, slot, viewer -> send(viewer, packets.swing(id)));
+    }
+
+    private void web(CrowdState state, CreeperMove go, org.bukkit.World world, long age,
+                     java.util.Iterator<CreeperMove> it) {
+        double wx = Math.floor(go.fromX + go.dirX * 1.6) + 0.5, wz = Math.floor(go.fromZ + go.dirZ * 1.6) + 0.5;
+        int by = (int) Math.floor(go.fromY);
+        if (age == 0) {
+            org.bukkit.block.Block block = world.getBlockAt((int) Math.floor(wx), by, (int) Math.floor(wz));
+            if (world.isChunkLoaded(block.getX() >> 4, block.getZ() >> 4) && block.getType().isAir()) {
+                temporaryBlocks.schedule(go.worldIndex, block.getX(), by, block.getZ(), (short) block.getType().ordinal(),
+                        (short) org.bukkit.Material.COBWEB.ordinal(), (int) tick, 50);
+                block.setType(org.bukkit.Material.COBWEB, false);
+                terrain.markExternalBlockChange(block);
+            }
+            go.tntA = ephemeral();
+            showAt(state, go, packets.primedTnt(go.tntA, wx, by, wz, Vec3.ZERO));
+            showInHand(state, go.slot, org.bukkit.Material.TNT);
+            forViewersOf(state, go.slot, viewer -> send(viewer, packets.swing(go.actorId)));
+        }
+        if (age == 4) restoreHand(state, go.slot);
+        if (age >= 32) {
+            remove(go.tntA);
+            blastAt(state, go, world, wx, by + 0.5, wz, (float) TNT_BLAST);
+            it.remove();
+        }
+    }
+
+    private void jumpPad(CrowdState state, CreeperMove go, org.bukkit.World world, long age,
+                         java.util.Iterator<CreeperMove> it) {
+        double px = go.fromX - go.dirX * 0.8, pz = go.fromZ - go.dirZ * 0.8;
+        if (age == 0) {
+            go.creeperA = ephemeral();
+            go.tntA = ephemeral();
+            showAt(state, go, packets.creeper(go.creeperA, px, go.fromY, pz));
+            showAt(state, go, packets.primedTnt(go.tntA, px - go.dirZ * 0.6, go.fromY, pz + go.dirX * 0.6, Vec3.ZERO));
+            showInHand(state, go.slot, org.bukkit.Material.CREEPER_SPAWN_EGG);
+        }
+        if (age >= 8) {
+            remove(go.creeperA); remove(go.tntA);
+            org.bukkit.Location at = new org.bukkit.Location(world, px, go.fromY + 0.2, pz);
+
+            world.createExplosion(at, 0.0f, false, false);
+            world.spawnParticle(org.bukkit.Particle.EXPLOSION, at, 2, 0.2, 0.1, 0.2, 0.0);
+            world.playSound(at, org.bukkit.Sound.ENTITY_GENERIC_EXPLODE, 1.0f, 1.0f);
+            KnockbackRules.push(state, go.slot, -go.dirX * 0.9, 1.0, -go.dirZ * 0.9);
+            state.flags[go.slot] &= ~CrowdState.GROUNDED;
+
+            NpcDamage.hurt(state, go.slot, DamageKind.EXPLOSION, 3.0f, NpcDamage.EXTERNAL);
+            restoreHand(state, go.slot);
+            it.remove();
+        }
+    }
+
+    private void blastAt(CrowdState state, CreeperMove go, org.bukkit.World world, double x, double y, double z,
+                         float power) {
+        org.bukkit.Location at = new org.bukkit.Location(world, x, y, z);
+        world.createExplosion(at, power, false, cartBreaksBlocks);
+        router.cartBlast(world, x, y, z, power, spared(state, go.slot));
+    }
+
+    private static final class Crystal {
+        int slot, actorId, entity, worldIndex, step;
+        boolean anchor;
+        float x, y, z;
+        long start;
+    }
+
+    private void layObsidian(CrowdState state, int slot) {
+        org.bukkit.World world = terrain.worldAt(state.worldIndex[slot]);
+        if (world == null) return;
+        Crystal crystal = new Crystal();
+        crystal.slot = slot;
+        crystal.actorId = state.entityId[slot];
+        crystal.entity = 1_400_000_000 + (pearlIds++ & 0xffff);
+        crystal.worldIndex = state.worldIndex[slot];
+        crystal.step = HumanMovementKernel.crystalStep(state, slot);
+        crystal.anchor = state.blastKind[slot] == 1;
+
+        if (crystal.anchor && world.getEnvironment() == org.bukkit.World.Environment.NETHER) return;
+        crystal.x = state.crystalX[slot];
+        crystal.y = state.crystalY[slot];
+        crystal.z = state.crystalZ[slot];
+        crystal.start = tick;
+        int x = (int) Math.floor(crystal.x), y = (int) Math.floor(crystal.y), z = (int) Math.floor(crystal.z);
+        if (!world.isChunkLoaded(x >> 4, z >> 4)) return;
+        org.bukkit.block.Block block = world.getBlockAt(x, y, z);
+        if (!block.getType().isAir()) return;
+        temporaryBlocks.schedule(crystal.worldIndex, x, y, z, (short) block.getType().ordinal(),
+                (short) base(crystal).ordinal(), (int) tick, CRYSTAL_OBSIDIAN_TICKS);
+        block.setType(base(crystal), false);
+        terrain.markExternalBlockChange(block);
+        world.playSound(block.getLocation(), org.bukkit.Sound.BLOCK_STONE_PLACE, 1.0f, 0.8f);
+        showInHand(state, slot, base(crystal));
+        crystals.add(crystal);
+    }
+
+    private static org.bukkit.Material base(Crystal crystal) {
+        return crystal.anchor ? org.bukkit.Material.RESPAWN_ANCHOR : org.bukkit.Material.OBSIDIAN;
+    }
+
+    private void charge(CrowdState state, Crystal crystal, org.bukkit.World world) {
+        showInHand(state, crystal.slot, org.bukkit.Material.GLOWSTONE);
+        org.bukkit.block.Block block = world.getBlockAt((int) Math.floor(crystal.x), (int) Math.floor(crystal.y),
+                (int) Math.floor(crystal.z));
+        if (block.getType() != org.bukkit.Material.RESPAWN_ANCHOR) return;
+        var data = (org.bukkit.block.data.type.RespawnAnchor) block.getBlockData();
+        data.setCharges(1);
+        block.setBlockData(data, false);
+        world.playSound(block.getLocation(), org.bukkit.Sound.BLOCK_RESPAWN_ANCHOR_CHARGE, 1.0f, 1.0f);
+    }
+
+    private void setOffCrystals() {
+        for (var it = crystals.iterator(); it.hasNext(); ) {
+            Crystal crystal = it.next();
+            CrowdState state = arena.current();
+            long age = tick - crystal.start;
+            boolean alive = state.entityId[crystal.slot] == crystal.actorId
+                    && (state.flags[crystal.slot] & (CrowdState.ACTIVE | CrowdState.DEAD)) == CrowdState.ACTIVE;
+            org.bukkit.World world = terrain.worldAt(crystal.worldIndex);
+            if (!alive || world == null) {
+                pearlsInFlight.add(new long[] {crystal.entity, tick});
+                it.remove();
+                continue;
+            }
+            if (age == crystal.step && crystal.anchor) {
+                charge(state, crystal, world);
+            } else if (age == crystal.step) {
+                showInHand(state, crystal.slot, org.bukkit.Material.END_CRYSTAL);
+                forViewersOf(state, crystal.slot, viewer -> send(viewer,
+                        packets.endCrystal(crystal.entity, crystal.x, crystal.y + 1.0, crystal.z)));
+            } else if (age >= crystal.step * 2L) {
+                pearlsInFlight.add(new long[] {crystal.entity, tick});
+                it.remove();
+                restoreHand(state, crystal.slot);
+
+                org.bukkit.Location at = new org.bukkit.Location(world, crystal.x,
+                        crystal.y + (crystal.anchor ? 0.5 : 1.0), crystal.z);
+                float power = crystal.anchor ? ANCHOR_POWER : crystalPower;
+                if (crystal.anchor) {
+                    org.bukkit.block.Block block = at.getBlock();
+                    if (block.getType() == org.bukkit.Material.RESPAWN_ANCHOR) {
+                        block.setType(org.bukkit.Material.AIR, false);
+                        terrain.markExternalBlockChange(block);
+                    }
+                }
+                world.createExplosion(at, power, false, crystalBreaksBlocks);
+                router.cartBlast(world, at.getX(), at.getY(), at.getZ(), power, spared(state, crystal.slot));
+            }
+        }
+    }
+
+    private int spared(CrowdState state, int slot) {
+        return nullSparesNull && state.rank[slot] > 0 ? slot : -1;
+    }
+
+    private void pullRail(org.bukkit.World world, Cart cart) {
+        if (world == null) return;
+        org.bukkit.block.Block block = world.getBlockAt((int) Math.floor(cart.x), (int) Math.floor(cart.y),
+                (int) Math.floor(cart.z));
+        if (block.getType() != org.bukkit.Material.RAIL) return;
+        block.setType(org.bukkit.Material.AIR, false);
+        terrain.markExternalBlockChange(block);
+    }
+
+    private void forViewersOf(CrowdState state, int slot, java.util.function.Consumer<Player> action) {
+        for (int v = 0; v < MAX_VIEWERS; v++) {
+            if (viewers[v] != null && viewers[v].isOnline() && viewerStates[v] != null
+                    && viewerStates[v].isVisible(slot, state.entityId[slot])) action.accept(viewers[v]);
+        }
+    }
+
+    private org.bukkit.Material shooter(int slot) {
+        String key = actorKits[slot] == null ? null : actorKits[slot].supplies().shooter();
+        org.bukkit.Material material = key == null ? null : org.bukkit.Material.matchMaterial(key);
+        return material != null ? material : org.bukkit.Material.FLINT_AND_STEEL;
+    }
+
+    private org.bukkit.Material buildingBlock(int slot) {
+        String key = actorKits[slot] == null ? null : actorKits[slot].supplies().block();
+        org.bukkit.Material material = key == null ? null : org.bukkit.Material.matchMaterial(key);
+        return material != null ? material : org.bukkit.Material.COBBLESTONE;
+    }
+
+    private void showInHand(CrowdState state, int slot, org.bukkit.Material material) {
+        var item = org.bukkit.craftbukkit.inventory.CraftItemStack.asNMSCopy(new org.bukkit.inventory.ItemStack(material));
+        forViewersOf(state, slot, viewer -> send(viewer, packets.mainHand(state.entityId[slot], item)));
+    }
+
+    private void throwPearl(CrowdState state, int slot) {
+        int ticks = state.pearlTimer[slot];
+        double x = state.x[slot], y = state.y[slot] + 1.5, z = state.z[slot];
+        double[] aim = PearlFlight.velocity(new double[] {x, y, z},
+                new double[] {state.pearlX[slot], state.pearlY[slot], state.pearlZ[slot]}, ticks);
+        Vec3 velocity = new Vec3(aim[0], aim[1], aim[2]);
+        int pearl = 1_400_000_000 + (pearlIds++ & 0xffff);
+        for (int v = 0; v < MAX_VIEWERS; v++) {
+            if (viewers[v] == null || !viewers[v].isOnline() || viewerStates[v] == null
+                    || !viewerStates[v].isVisible(slot, state.entityId[slot])) continue;
+            send(viewers[v], packets.pearl(pearl, x, y, z, velocity));
+            send(viewers[v], packets.pearlThrow(x, y, z, tick * 31L + slot));
+        }
+        pearlsInFlight.add(new long[] {pearl, tick + ticks});
+    }
+
+    private boolean dropsKit(CrowdState state, int slot) {
+        org.bukkit.World world = terrain.worldAt(state.worldIndex[slot]);
+        return dropItems && world != null
+                && world.isChunkLoaded((int) Math.floor(state.x[slot]) >> 4, (int) Math.floor(state.z[slot]) >> 4)
+                && !((org.bukkit.craftbukkit.CraftWorld) world).getHandle().getGameRules()
+                .get(net.minecraft.world.level.gamerules.GameRules.KEEP_INVENTORY);
+    }
+
+    private void dropInventory(CrowdState state, int slot) {
+        java.util.List<org.bukkit.inventory.ItemStack> picked = carried[slot];
+        carried[slot] = null;
+        if (!dropsKit(state, slot)) return;
+        org.bukkit.World world = terrain.worldAt(state.worldIndex[slot]);
+        ServerLevel level = ((org.bukkit.craftbukkit.CraftWorld) world).getHandle();
+        org.bukkit.Location at = new org.bukkit.Location(world, state.x[slot], state.y[slot] + 1.32, state.z[slot]);
+        LoadoutRegistry.Kit kit = actorKits[slot];
+        if (kit != null) {
+
+            int totems = state.totemCharges[slot] + state.totemReserve[slot];
+            for (int i = 0; i < CrowdState.HOTBAR_SIZE + 5; i++) {
+                net.minecraft.world.item.ItemStack stack = i < CrowdState.HOTBAR_SIZE
+                        ? kit.hotbarItem(i) : kit.armorItem(i - CrowdState.HOTBAR_SIZE);
+                if (stack.isEmpty() || net.minecraft.world.item.enchantment.EnchantmentHelper.has(stack,
+                        net.minecraft.world.item.enchantment.EnchantmentEffectComponents.PREVENT_EQUIPMENT_DROP))
+                    continue;
+                net.minecraft.world.item.ItemStack drop = stack.copy();
+                if (drop.is(net.minecraft.world.item.Items.TOTEM_OF_UNDYING)) {
+                    int count = Math.min(totems, drop.getCount());
+                    totems -= count;
+                    if (count <= 0) continue;
+                    drop.setCount(count);
+                }
+                scatter(level, at, org.bukkit.craftbukkit.inventory.CraftItemStack.asBukkitCopy(drop));
+            }
+        }
+        if (picked != null) for (org.bukkit.inventory.ItemStack stack : picked) scatter(level, at, stack);
+    }
+
+    private void scatter(ServerLevel level, org.bukkit.Location at, org.bukkit.inventory.ItemStack stack) {
+        double[] velocity = DeathRules.scatter(level.getRandom().nextFloat(), level.getRandom().nextFloat());
+        at.getWorld().dropItem(at, stack, item -> {
+            item.setPickupDelay(40);
+            item.setVelocity(new org.bukkit.util.Vector(velocity[0], velocity[1], velocity[2]));
+        });
+    }
+
+    private void removeBodies(CrowdState state, int activeCount) {
+        for (int slot = 0; slot < activeCount; slot++) {
+            if ((state.flags[slot] & CrowdState.DEAD) == 0) {
+                bodyRemoved[slot] = false;
+                continue;
+            }
+            if (bodyRemoved[slot] || !DeathRules.bodyGone(state.deathTicks[slot], state.respawnDelayTicks)) continue;
+            bodyRemoved[slot] = true;
+            int id = state.entityId[slot];
+            for (int v = 0; v < MAX_VIEWERS; v++) {
+                Player viewer = viewers[v];
+                if (viewer == null || !viewer.isOnline() || viewerStates[v] == null
+                        || !viewerStates[v].isVisible(slot, id)) continue;
+                send(viewer, packets.poof(id));
+                send(viewer, new net.minecraft.network.protocol.game.ClientboundRemoveEntitiesPacket(id));
+            }
+        }
+    }
+
+    private void announceDeath(CrowdState state, int slot) {
+        String victim = npcName(slot);
+        DamageKind kind = DamageKind.byOrdinal(state.damageKind[slot]);
+        int attacker = state.attackerSlot[slot];
+        Component killer = null, weapon = null;
+        if (attacker >= 0) killer = Component.text(npcName(attacker) == null ? "NPC" : npcName(attacker));
+        else if (attacker == NpcDamage.EXTERNAL) {
+            killer = killerNames[slot];
+            weapon = weaponNames[slot];
+        }
+        Component credit = null;
+        if (tick - creditTick[slot] <= 100) {
+            if (creditNames[slot] != null) credit = creditNames[slot];
+            else if (creditSlot[slot] >= 0 && state.entityId[creditSlot[slot]] == creditEntity[slot]
+                    && npcName(creditSlot[slot]) != null)
+                credit = Component.text(npcName(creditSlot[slot]));
+        }
+        Bukkit.broadcast(DeathMessages.of(kind, Component.text(victim == null ? "NPC" : victim), killer,
+                credit, weapon, state.lastHurt[slot] + 3.0));
+    }
+
+    private void respawnForViewers(CrowdState state, int slot) {
+        int id = state.entityId[slot];
+        killerNames[slot] = weaponNames[slot] = creditNames[slot] = null;
+        creditSlot[slot] = -1;
+        burningSent[slot] = false;
+        LoadoutRegistry.Kit kit = actorKits[slot];
+        if (kit == null || actorLoadoutPackets[slot] == null) return;
+        applyKitStats(state, slot, kit);
+        offhandSent[slot] = offhandLook(state, slot);
+        resend(state, slot, false);
+    }
+
+    private void resend(CrowdState state, int slot, boolean renamed) {
+        int id = state.entityId[slot];
+        LoadoutRegistry.Kit kit = actorKits[slot];
+        for (int v = 0; v < MAX_VIEWERS; v++) {
+            Player viewer = viewers[v];
+            if (viewer == null || !viewer.isOnline() || viewerStates[v] == null
+                    || !viewerStates[v].isVisible(slot, id)) continue;
+            send(viewer, new net.minecraft.network.protocol.game.ClientboundRemoveEntitiesPacket(id));
+
+            if (renamed) send(viewer, packets.playerInfoRemove(profileId(slot)));
+            for (Packet<?> packet : packets.spawn(id, profileId(slot), npcName(slot), state.x[slot], state.y[slot],
+                    state.z[slot], state.yaw[slot], state.pitch[slot], false, (byte) 0,
+                    skinTexture(slot, kit), skinSignature(slot, kit))) send(viewer, packet);
+            send(viewer, actorLoadoutPackets[slot].initialEquipment());
+            if (offhandLook(state, slot) != 0) send(viewer, offhandPacket(state, slot));
+            send(viewer, teamPackets.membershipPacket(stateTeam(state, slot), java.util.List.of(npcName(slot))));
+            sentX[v][slot] = state.x[slot];
+            sentY[v][slot] = state.y[slot];
+            sentZ[v][slot] = state.z[slot];
+        }
+    }
+
+    private byte offhandLook(CrowdState state, int slot) {
+        LoadoutRegistry.Kit kit = actorKits[slot];
+        if (kit == null) return 0;
+        boolean kitTotem = kit.offhandKind() == ItemKinds.TOTEM;
+        if (state.totemCharges[slot] > 0) return (byte) (kitTotem ? 0 : 1);
+        return (byte) (kitTotem ? 2 : 0);
+    }
+
+    private Packet<?> offhandPacket(CrowdState state, int slot) {
+        LoadoutRegistry.Kit kit = actorKits[slot];
+        byte look = offhandLook(state, slot);
+        net.minecraft.world.item.ItemStack held = look == 1
+                ? new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.TOTEM_OF_UNDYING)
+                : look == 2 ? net.minecraft.world.item.ItemStack.EMPTY : kit.armorItem(4);
+        return packets.offhand(state.entityId[slot], ActorLoadoutPackets.shown(held, glint));
+    }
+
+    private void syncOffhand(CrowdState state, int slot) {
+        LoadoutRegistry.Kit kit = actorKits[slot];
+        if (kit == null || (state.flags[slot] & CrowdState.DEAD) != 0) return;
+
+        if (kit.shield())
+            state.hasShield[slot] = (byte) (state.totemCharges[slot] + state.totemReserve[slot] > 0 ? 0 : 1);
+        byte look = offhandLook(state, slot);
+        if (look == offhandSent[slot]) return;
+        offhandSent[slot] = look;
+        int id = state.entityId[slot];
+        Packet<?> packet = offhandPacket(state, slot);
+        for (int v = 0; v < MAX_VIEWERS; v++) {
+            Player viewer = viewers[v];
+            if (viewer != null && viewer.isOnline() && viewerStates[v] != null
+                    && viewerStates[v].isVisible(slot, id)) send(viewer, packet);
+        }
+    }
+
+    private void syncBurning(CrowdState state, int slot) {
+        boolean burning = state.fireTicks[slot] > 0;
+        if (burning == burningSent[slot]) return;
+        burningSent[slot] = burning;
+        int id = state.entityId[slot];
+        for (int v = 0; v < MAX_VIEWERS; v++) {
+            Player viewer = viewers[v];
+            if (viewer != null && viewer.isOnline() && viewerStates[v] != null
+                    && viewerStates[v].isVisible(slot, id)) send(viewer, packets.burning(id, burning));
+        }
+    }
+
+    private void worldHazards(CrowdState state, int slot, ServerLevel level) {
+        var border = level.getWorldBorder();
+        float outside = HazardRules.borderDamage(border.getDistanceToBorder(state.x[slot], state.z[slot]),
+                border.getSafeZone(), border.getDamagePerBlock());
+        if (outside > 0.0f) NpcDamage.hurt(state, slot, DamageKind.OUTSIDE_BORDER, outside, -1);
+        int limit = level.getGameRules().get(net.minecraft.world.level.gamerules.GameRules.MAX_ENTITY_CRAMMING);
+
+        if (limit > 0 && crush.add(state.x[slot], state.y[slot] + state.worldIndex[slot] * 4096.0, state.z[slot]) > limit
+                && level.getRandom().nextInt(4) == 0)
+            NpcDamage.hurt(state, slot, DamageKind.CRAMMING, 6.0f, -1);
+    }
+
+    int damageActors(org.bukkit.Location center, double radius, float amount, DamageKind kind) {
+        CrowdState state = arena.current();
+        int world = center == null ? -1 : terrain.worldIndexFor(center.getWorld());
+        int hit = 0;
+        for (int slot = 0; slot < spawner.activeCount(); slot++) {
+            if ((state.flags[slot] & (CrowdState.ACTIVE | CrowdState.DEAD)) != CrowdState.ACTIVE) continue;
+            if (center != null) {
+                double dx = state.x[slot] - center.getX(), dy = state.y[slot] - center.getY(),
+                        dz = state.z[slot] - center.getZ();
+                if (state.worldIndex[slot] != world || dx * dx + dy * dy + dz * dz > radius * radius) continue;
+            }
+            if (NpcDamage.hurt(state, slot, kind, amount, -1) == NpcDamage.REJECTED) continue;
+            hit++;
+            flush(slot);
+        }
+        return hit;
+    }
+
+    private void environmentTick(CrowdState state, int activeCount) {
+        int worldsCount = Math.min(levels.length, terrain.worldCount());
+        for (int i = 0; i < worldsCount; i++)
+            levels[i] = ((org.bukkit.craftbukkit.CraftWorld) terrain.worldAt(i)).getHandle();
+        crush.clear();
+        for (int slot = 0; slot < activeCount; slot++) {
+            if ((state.flags[slot] & CrowdState.ACTIVE) == 0) continue;
+            if (paused) NpcDamage.tickEffects(state, slot);
+            if ((state.flags[slot] & CrowdState.DEAD) != 0) continue;
+            ServerLevel level = levels[state.worldIndex[slot]];
+            if (level == null) continue;
+            worldHazards(state, slot, level);
+            int contacts = environment.sample(level, state.x[slot], state.y[slot], state.z[slot],
+                    Math.abs(state.vx[slot]) + Math.abs(state.vz[slot]) > 0.06f || state.knockbackTicks[slot] > 0,
+                    (state.flags[slot] & CrowdState.GROUNDED) != 0, (state.flags[slot] & CrowdState.CROUCHING) != 0);
+            if (contacts == EnvironmentSampler.UNLOADED) {
+                state.landedFall[slot] = state.fallDistance[slot] = 0.0f;
+                continue;
+            }
+            EnvironmentRules.apply(state, slot, contacts, tick, level.getMinY(), level.getDifficulty().getId());
+        }
+    }
+
+    private static final net.minecraft.world.entity.EquipmentSlot[] ARMOR = {
+            net.minecraft.world.entity.EquipmentSlot.HEAD, net.minecraft.world.entity.EquipmentSlot.CHEST,
+            net.minecraft.world.entity.EquipmentSlot.LEGS, net.minecraft.world.entity.EquipmentSlot.FEET};
+    private final int[] thornSlots = new int[256];
+    private final float[] thornDamage = new float[256];
+    private final Component[] thornNames = new Component[256];
+    private int thornCount;
+    private HazardRules.CrushCounter crush;
+    private static final int CARRY_LIMIT = 36;
+    private boolean dropItems = true;
+    private boolean spawnNeutral;
+    private String chosenKit;
+    private int spawnCount = 100;
+    private int maxAttackers = 3;
+    private boolean[] bodyRemoved;
+    private byte[] offhandSent;
+    private java.util.List<org.bukkit.inventory.ItemStack>[] carried;
+
+    public int capacity() { return capacity; }
+    public boolean hitDebugEnabled() { return hitDebug.enabled; }
+    public boolean toggleHitDebug() { hitDebug.enabled = !hitDebug.enabled; return hitDebug.enabled; }
+    public void handleNativePlayerAttack(Player attacker, int entityId) {
+        CrowdState state = arena.current();
+        int slot = NativeNpcHitRouter.activeSlot(true, state, entityId, capacity);
+        if (slot < 0) {
+            if (entityId >= VirtualEntityIds.BASE) debugHit(((CraftPlayer) attacker).getHandle().getId(), entityId,
+                    -1, "rejected: no active arena entity matches this ID");
+            return;
+        }
+        int playerId = ((CraftPlayer) attacker).getHandle().getId();
+        if (earlierFallbackHits.remove(playerId, entityId) || fallbackHits.remove(playerId, entityId)) return;
+        if (applyPlayerAttack(attacker, entityId, slot)) {
+            nativeHits.add(((CraftPlayer) attacker).getHandle().getId(), entityId);
+        }
+    }
+    Plugin plugin() { return plugin; }
+    public void stop() {
+        if (summoner != null) { summoner.cancel(); summoner.save(); }
+        if (leaderboard != null) leaderboard.stop();
+        if (task != null) task.cancel();
+        for (int i = 0; i < MAX_VIEWERS; i++) if (viewers[i] != null) hitBridge.detach(viewers[i]);
+        clear();
+    }
+
+    public int spawn(Location center, int count, boolean pvp) {
+        return spawn(center, count, pvp, null);
+    }
+
+    public int spawn(Location center, int count, boolean pvp, String kitName) {
+        return spawn(center, count, pvp, kitName, false);
+    }
+
+    public int spawnNeutral(Location center, int count, String kitName) {
+        return spawn(center, count, false, kitName, true);
+    }
+
+    private int spawn(Location center, int count, boolean pvp, String kitName, boolean neutral) {
+        int worldIndex = terrain.worldIndexFor(center.getWorld());
+        CollisionWorldCache collision = terrain.cacheAt(worldIndex);
+        if (count > 0) VirtualEntityIds.encode(spawnEpoch, capacity - 1, capacity);
+        kitName = KitImport.spawnKit(kitName, randomKitPool, chosenKit());
+        boolean randomKit = "random".equalsIgnoreCase(kitName);
+        LoadoutRegistry.Kit explicitKit = kitName == null || randomKit ? null : loadouts.require(kitName);
+        spawner.ground = placer(center.getWorld());
+        int filledFrom = spawner.firstFree();
+        int spawned = spawner.spawn(arena.current(), count, worldIndex, ENTITY_BASE,
+                center.getX(), center.getY(), center.getZ(), pvp, spawnRadius, collision, teamMode);
+        CrowdState state = arena.current();
+
+        for (int slot = filledFrom; slot < spawner.activeCount(); slot++) {
+            if ((state.flags[slot] & CrowdState.ACTIVE) == 0 || state.loadoutId[slot] >= 0) continue;
+            waterMlgActive[slot] = false;
+            waterMlgScoopTick[slot] = -1L;
+            waterMlgEmptySlot[slot] = -1;
+            killerNames[slot] = weaponNames[slot] = creditNames[slot] = null;
+            creditSlot[slot] = -1;
+            burningSent[slot] = false;
+            state.entityId[slot] = VirtualEntityIds.encode(spawnEpoch, slot, capacity);
+            state.role[slot] = NpcRoleRules.assign(state.personalityGenome[slot], pvp || neutral, slot);
+            LoadoutRegistry.Kit kit = explicitKit != null ? explicitKit
+                    : randomKit ? loadouts.weightedKit(state.randomState[slot])
+                    : pvp ? loadouts.byId(loadouts.teamKitId(state.team[slot])) : loadouts.byId(selectedKitId);
+            identify(state, slot);
+            actorKits[slot] = kit;
+            actorLoadoutPackets[slot] = new ActorLoadoutPackets(state.entityId[slot], kit, packets, glint);
+            applyKitStats(state, slot, kit);
+            if (neutral) CrowdSpawner.makeNeutral(state, slot);
+            bodyRemoved[slot] = false;
+            offhandSent[slot] = 0;
+            carried[slot] = null;
+        }
+        if (spawned > 0) spawnEpoch = VirtualEntityIds.nextEpoch(spawnEpoch, capacity);
+        if (spawned > 0 && (orderKind == NullOrder.Kind.FORMATION || orderKind == NullOrder.Kind.RING)) assignPlaces();
+        return spawned;
+    }
+
+    public synchronized void reloadKits() {
+        java.io.File file = new java.io.File(plugin.getDataFolder(), "kits.yml");
+        String previousSelection = loadouts.size() == 0 ? null : loadouts.byId(selectedKitId).name();
+
+        profiles = Profiles.parse(org.bukkit.configuration.file.YamlConfiguration.loadConfiguration(
+                new java.io.File(plugin.getDataFolder(), "profiles.yml")));
+        loadKits(loadouts, org.bukkit.configuration.file.YamlConfiguration.loadConfiguration(file));
+        if (summoner != null) summoner.stockNewProfiles();
+        if (previousSelection == null) selectedKitId = loadouts.defaultKitId();
+        else {
+            try { selectedKitId = loadouts.require(previousSelection).id(); }
+            catch (IllegalArgumentException missing) { selectedKitId = loadouts.defaultKitId(); }
+        }
+    }
+
+    private void loadKits(LoadoutRegistry registry, org.bukkit.configuration.file.YamlConfiguration yaml) {
+        var bundled = org.bukkit.configuration.file.YamlConfiguration.loadConfiguration(
+                new java.io.InputStreamReader(plugin.getResource("kits.yml"), java.nio.charset.StandardCharsets.UTF_8));
+        var complete = new org.bukkit.configuration.file.YamlConfiguration();
+        try { complete.loadFromString(yaml.saveToString()); }
+        catch (org.bukkit.configuration.InvalidConfigurationException broken) {
+            throw new IllegalArgumentException("kits.yml could not be read back", broken);
+        }
+        for (String key : profiles.names()) {
+            String kit = profiles.require(key).kit();
+            if (kit == null || complete.contains("kits." + kit) || !bundled.contains("kits." + kit)) continue;
+            complete.set("kits." + kit, bundled.getConfigurationSection("kits." + kit));
+        }
+        registry.load(complete);
+    }
+
+    private int assignPlaces() {
+        CrowdState state = arena.current();
+        int place = 0;
+
+        int highest = Profiles.Rank.values().length - (orderKind == NullOrder.Kind.RING ? 1 : 0);
+        for (int rank = highest; rank > 0; rank--)
+            for (int slot = 0; slot < spawner.activeCount(); slot++)
+                if (state.rank[slot] == rank && (state.flags[slot] & CrowdState.ACTIVE) != 0)
+                    state.formation[slot] = place++;
+        formationSize = place;
+        publishFormation();
+        return place;
+    }
+
+    private void publishFormation() {
+        kernel.setNullOrder(orderKind == NullOrder.Kind.RING ? NullOrder.ring(ringed, formationSize)
+                : NullOrder.formUp(anchorX, anchorZ, anchorYaw, formationSize));
+    }
+
+    int orderRing(Player target) {
+        orderKind = NullOrder.Kind.RING;
+        followed = null;
+        ringed = ((CraftPlayer) target).getHandle().getId();
+        victim = target.getUniqueId();
+        return assignPlaces();
+    }
+
+    int spokeGuards() { return spokeGuards; }
+
+    void setSpokeGuards(int count) {
+        spokeGuards = Math.max(0, Math.min(32, count));
+        SpokeGuard.assign(arena.current(), spawner.activeCount(), spokeGuards);
+    }
+
+    private final java.util.Map<Integer, Long> spokeReady = new java.util.HashMap<>();
+    private SpokeOrder.Kind spokeKind = SpokeOrder.Kind.FREE;
+
+    private void spokeCannons(CrowdState state, int activeCount, long now) {
+        if (!plugin.getConfig().getBoolean("spoke.cannon", true) || cannon == null) return;
+        double minRange = plugin.getConfig().getDouble("spoke.cannon-min-range", 20.0);
+        double maxRange = plugin.getConfig().getDouble("spoke.cannon-max-range", 120.0);
+        int cooldown = plugin.getConfig().getInt("spoke.cannon-cooldown-ticks", 600);
+        int shots = Math.max(1, Math.min(OrbitalCannon.MAX_SHOTS, plugin.getConfig().getInt("spoke.cannon-shots", 25)));
+        int rank = Profiles.Rank.SPOKE.ordinal() + 1;
+        for (int slot = 0; slot < activeCount; slot++) {
+            if (state.rank[slot] != rank) continue;
+            boolean alive = (state.flags[slot] & (CrowdState.ACTIVE | CrowdState.DEAD)) == CrowdState.ACTIVE;
+            int focus = state.focusPlayerId[slot];
+            Player target = null;
+            if (alive && focus >= 0) {
+                for (Player candidate : Bukkit.getOnlinePlayers())
+                    if (((CraftPlayer) candidate).getHandle().getId() == focus) { target = candidate; break; }
+            }
+            if (target == null || terrain.worldIndexFor(target.getWorld()) != state.worldIndex[slot]) {
+                spokeReady.remove(state.entityId[slot]);
+                continue;
+            }
+            Long ready = spokeReady.get(state.entityId[slot]);
+            if (ready == null) {
+                spokeReady.put(state.entityId[slot], SpokeCannon.firstReady(now, 60));
+                continue;
+            }
+            double dx = target.getX() - state.x[slot], dz = target.getZ() - state.z[slot];
+            if (!SpokeCannon.shouldFire(now, ready, Math.sqrt(dx * dx + dz * dz), true, alive,
+                    spokeKind == SpokeOrder.Kind.WATCH, minRange, maxRange)) continue;
+            cannon.fireSkulls(target.getLocation(), shots, OrbitalCannon.Mode.GAMEPLAY);
+            spokeReady.put(state.entityId[slot], SpokeCannon.nextReady(now, cooldown));
+        }
+    }
+
+    void orderSpoke(SpokeOrder.Kind kind, Player target) {
+        spokeKind = kind;
+        int id = target == null ? -1 : ((CraftPlayer) target).getHandle().getId();
+        spokeVictim = target == null ? null : target.getUniqueId();
+
+        if (target != null) summoner.setAlly(target.getUniqueId(), false);
+        kernel.setSpoke(switch (kind) {
+            case WATCH -> SpokeOrder.watch();
+            case HUNT -> SpokeOrder.hunt(id);
+            case DUEL -> SpokeOrder.duel(id);
+            case FREE -> SpokeOrder.free();
+        });
+        if (kind == SpokeOrder.Kind.DUEL) orderRing(target);
+        else if (orderKind == NullOrder.Kind.RING) orderNull(NullOrder.Kind.FREE);
+    }
+
+    void orderKneel(Player target) {
+        orderKind = NullOrder.Kind.KNEEL;
+        followed = null;
+        victim = target.getUniqueId();
+        kernel.setNullOrder(NullOrder.kneel(((CraftPlayer) target).getHandle().getId()));
+    }
+
+    private void remember(int killer) {
+        if (killer < 0) return;
+        for (Player player : Bukkit.getOnlinePlayers()) {
+            if (((CraftPlayer) player).getHandle().getId() != killer) continue;
+            summoner.ledger().record(player.getUniqueId());
+            summoner.stockChanged();
+            return;
+        }
+    }
+
+    void orderNull(NullOrder.Kind kind) {
+        orderKind = kind;
+        followed = null;
+        kernel.setNullOrder(kind == NullOrder.Kind.HOLD ? NullOrder.hold() : NullOrder.free());
+    }
+
+    int orderFormation(Location anchor) {
+        orderKind = NullOrder.Kind.FORMATION;
+        followed = null;
+        anchorX = anchor.getX();
+        anchorZ = anchor.getZ();
+        anchorYaw = anchor.getYaw();
+        return assignPlaces();
+    }
+
+    int orderFollow(Player leader) {
+        int count = orderFormation(leader.getLocation());
+        followed = leader.getUniqueId();
+        followedWorld = leader.getWorld();
+        return count;
+    }
+
+    void orderAttack(Player target) {
+        orderKind = NullOrder.Kind.ATTACK;
+
+        summoner.setAlly(target.getUniqueId(), false);
+        followed = null;
+        victim = target.getUniqueId();
+        kernel.setNullOrder(NullOrder.attack(((CraftPlayer) target).getHandle().getId()));
+    }
+
+    private void dropGoneVictims() {
+        if (spokeVictim != null && Bukkit.getPlayer(spokeVictim) == null) orderSpoke(SpokeOrder.Kind.FREE, null);
+        if ((orderKind == NullOrder.Kind.ATTACK || orderKind == NullOrder.Kind.RING
+                || orderKind == NullOrder.Kind.KNEEL)
+                && victim != null && Bukkit.getPlayer(victim) == null) orderNull(NullOrder.Kind.FREE);
+    }
+
+    private void followLeader() {
+        if (followed == null) return;
+        Player leader = Bukkit.getPlayer(followed);
+
+        if (leader == null || !leader.getWorld().equals(followedWorld)) {
+            orderNull(NullOrder.Kind.HOLD);
+            return;
+        }
+        Location at = leader.getLocation();
+        if (Math.hypot(at.getX() - anchorX, at.getZ() - anchorZ) < 0.8
+                && Math.abs(CrowdState.wrapDegrees(at.getYaw() - anchorYaw)) < 30.0f) return;
+        anchorX = at.getX();
+        anchorZ = at.getZ();
+        anchorYaw = at.getYaw();
+        publishFormation();
+    }
+
+    java.util.List<String> positionsNear(Location at) {
+        CrowdState state = arena.current();
+        java.util.List<String> lines = new java.util.ArrayList<>();
+        for (int slot = 0; slot < state.capacity && lines.size() < 120; slot++) {
+            if ((state.flags[slot] & CrowdState.ACTIVE) == 0 || terrain.worldAt(state.worldIndex[slot]) != at.getWorld()) continue;
+            if (Math.hypot(state.x[slot] - at.getX(), state.z[slot] - at.getZ()) > 80.0) continue;
+            lines.add(String.format("W %d %.3f %.3f %.3f %d", state.entityId[slot], state.x[slot], state.y[slot], state.z[slot],
+                    state.pearlTimer[slot]));
+        }
+        return lines;
+    }
+
+    java.util.List<String> explainNearest(Location at) {
+        CrowdState state = arena.current();
+        int best = -1;
+        double nearest = 32.0 * 32.0;
+        for (int slot = 0; slot < state.capacity; slot++) {
+            if ((state.flags[slot] & CrowdState.ACTIVE) == 0 || terrain.worldAt(state.worldIndex[slot]) != at.getWorld())
+                continue;
+            double dx = state.x[slot] - at.getX(), dy = state.y[slot] - at.getY(), dz = state.z[slot] - at.getZ();
+            double squared = dx * dx + dy * dy + dz * dz;
+            if (squared < nearest) {
+                nearest = squared;
+                best = slot;
+            }
+        }
+        if (best < 0) return null;
+        String target = null;
+        int player = state.focusPlayerId[best], other = state.focusSlot[best];
+        if (player >= 0) {
+            for (Player online : Bukkit.getOnlinePlayers())
+                if (((CraftPlayer) online).getHandle().getId() == player) target = online.getName();
+        } else if (other >= 0) target = names.nameFor(other);
+        return Explain.of(state, best, names.nameFor(best), target);
+    }
+
+    private static final int SCENE_MODES = CrowdState.PVP | CrowdState.WANDER | CrowdState.NEUTRAL;
+
+    int saveScene(org.bukkit.World world, String name) throws java.io.IOException {
+        String file = Scene.fileName(name);
+        CrowdState state = arena.current();
+        java.util.List<Scene.Actor> cast = new java.util.ArrayList<>();
+        for (int slot = 0; slot < state.capacity; slot++) {
+            if ((state.flags[slot] & (CrowdState.ACTIVE | CrowdState.DEAD)) != CrowdState.ACTIVE
+                    || terrain.worldAt(state.worldIndex[slot]) != world || actorKits[slot] == null) continue;
+            Profiles.Profile profile = actorProfile[slot];
+            cast.add(new Scene.Actor(profile == null ? "" : profile.key(), actorKits[slot].name(), state.x[slot],
+                    state.y[slot], state.z[slot], state.yaw[slot], state.randomState[slot], state.health[slot],
+                    profile == null && names.isScrambled(slot), state.flags[slot] & SCENE_MODES, state.team[slot]));
+        }
+        Scene.write(world.getName(), cast).save(new java.io.File(plugin.getDataFolder(), "scenes/" + file));
+        return cast.size();
+    }
+
+    int loadScene(String name) throws java.io.IOException, org.bukkit.configuration.InvalidConfigurationException {
+        org.bukkit.configuration.file.YamlConfiguration yaml = new org.bukkit.configuration.file.YamlConfiguration();
+        yaml.load(new java.io.File(plugin.getDataFolder(), "scenes/" + Scene.fileName(name)));
+        org.bukkit.World world = Bukkit.getWorld(Scene.world(yaml));
+        if (world == null) throw new IllegalArgumentException("that scene's world is not loaded");
+        java.util.List<Scene.Actor> cast = Scene.read(yaml);
+        clear();
+        int mode = teamMode;
+        int placed = 0;
+        try {
+            for (Scene.Actor actor : cast) {
+                Profiles.Profile profile = actor.profile().isEmpty() || !profiles.names().contains(actor.profile())
+                        ? null : profiles.require(actor.profile());
+                pendingProfile = profile;
+                teamMode = 1;
+                Location at = new Location(world, actor.x(), actor.y(), actor.z());
+                if (spawn(at, 1, true, hasKit(actor.kit()) ? actor.kit() : null) == 0) break;
+                restage(arena.current(), placed++, actor, profile);
+            }
+        } finally {
+            pendingProfile = null;
+            teamMode = mode;
+        }
+        setPaused(true);
+        return placed;
+    }
+
+    private void restage(CrowdState state, int slot, Scene.Actor actor, Profiles.Profile profile) {
+        names.release(slot);
+        state.randomState[slot] = actor.seed();
+        long genes = ((long) actor.seed() << 32) ^ (ENTITY_BASE + slot);
+        state.personalityGenome[slot] = GenomeTraits.personalityGenome(genes);
+        state.combatSkillGenome[slot] = GenomeTraits.combatSkillGenome(genes);
+        Persona.apply(state, slot, Persona.pick(genes));
+        pendingProfile = profile;
+        identify(state, slot);
+        if (actor.scrambled()) {
+            names.release(slot);
+            names.reserveScrambled(slot, actor.seed());
+            state.rank[slot] = 1;
+            state.guarding[slot] = 0;
+        }
+        state.x[slot] = state.spawnX[slot] = state.targetX[slot] = state.wanderOriginX[slot] = actor.x();
+        state.y[slot] = state.spawnY[slot] = state.targetY[slot] = actor.y();
+        state.z[slot] = state.spawnZ[slot] = state.targetZ[slot] = state.wanderOriginZ[slot] = actor.z();
+        state.yaw[slot] = state.desiredYaw[slot] = actor.yaw();
+        for (int i = 0; i < CrowdState.REACTION_BUFFER_SIZE; i++)
+            state.delayedYaw[slot * CrowdState.REACTION_BUFFER_SIZE + i] = actor.yaw();
+        state.health[slot] = Math.max(1.0f, Math.min(NpcDamage.MAX_HEALTH, actor.health()));
+        state.flags[slot] = state.flags[slot] & ~SCENE_MODES | actor.mode() & SCENE_MODES;
+        state.team[slot] = (short) actor.team();
+        resend(state, slot, true);
+    }
+
+    Acting acting() { return acting; }
+
+    int castPerformer(Location start, String profile) {
+        CrowdState state = arena.current();
+        int slot = -1;
+        if (profile != null) {
+            int next = spawner.firstFree();
+            if (spawnProfile(start, 1, profile, 0.0) == 0) return -1;
+            slot = next;
+        } else {
+            double nearest = Double.MAX_VALUE;
+            for (int i = 0; i < state.capacity; i++) {
+                if ((state.flags[i] & (CrowdState.ACTIVE | CrowdState.DEAD)) != CrowdState.ACTIVE
+                        || state.scripted[i] != 0 || terrain.worldAt(state.worldIndex[i]) != start.getWorld()) continue;
+                double squared = (state.x[i] - start.getX()) * (state.x[i] - start.getX())
+                        + (state.z[i] - start.getZ()) * (state.z[i] - start.getZ());
+                if (squared < nearest) {
+                    nearest = squared;
+                    slot = i;
+                }
+            }
+        }
+        if (slot >= 0) state.scripted[slot] = 1;
+        return slot;
+    }
+
+    boolean canFly(String profile) {
+        String kit = profiles.require(profile).kit();
+        return kit != null && loadouts.require(kit).supplies().glider();
+    }
+
+    Location groundAt(org.bukkit.World world, double x, double y, double z) {
+        double[] place = world.isChunkLoaded((int) Math.floor(x) >> 4, (int) Math.floor(z) >> 4)
+                ? placer(world).place(x, z) : null;
+        return place == null ? new Location(world, x, y, z) : new Location(world, place[0], place[1], place[2]);
+    }
+
+    private void flying(CrowdState state, int slot) {
+        if (state.scripted[slot] != 0) return;
+        boolean up = state.diveTimer[slot] > 0
+                && (state.flags[slot] & (CrowdState.ACTIVE | CrowdState.DEAD)) == CrowdState.ACTIVE;
+        if (!up && !gliding.get(slot)) return;
+        wings(state, slot, up);
+        if (up && tick % 3 == 0) {
+            org.bukkit.World world = terrain.worldAt(state.worldIndex[slot]);
+            if (world != null) world.spawnParticle(org.bukkit.Particle.FIREWORK, state.x[slot], state.y[slot],
+                    state.z[slot], 3, 0.1, 0.1, 0.1, 0.01);
+        }
+    }
+
+    private void wings(CrowdState state, int slot, boolean out) {
+        if (gliding.get(slot) == out && (!out || tick % 10 != 0)) return;
+        gliding.set(slot, out);
+        var chest = out ? org.bukkit.craftbukkit.inventory.CraftItemStack.asNMSCopy(
+                new org.bukkit.inventory.ItemStack(org.bukkit.Material.ELYTRA))
+                : ActorLoadoutPackets.shown(actorKits[slot].armorItem(1), glint);
+        int id = state.entityId[slot];
+        forViewersOf(state, slot, viewer -> {
+            send(viewer, packets.chest(id, chest));
+            send(viewer, packets.gliding(id, out));
+        });
+    }
+
+    void forgetWings(int slot) { gliding.clear(slot); }
+
+    boolean stillPerforming(int slot, int actorId) {
+        CrowdState state = arena.current();
+        return state.entityId[slot] == actorId && state.scripted[slot] != 0
+                && (state.flags[slot] & (CrowdState.ACTIVE | CrowdState.DEAD)) == CrowdState.ACTIVE;
+    }
+
+    void releasePerformer(int slot, int actorId) {
+        if (stillPerforming(slot, actorId)) {
+            CrowdState state = arena.current();
+            state.scripted[slot] = 0;
+            state.fallDistance[slot] = 0.0f;
+            state.spawnX[slot] = state.targetX[slot] = state.wanderOriginX[slot] = state.x[slot];
+            state.spawnY[slot] = state.targetY[slot] = state.y[slot];
+            state.spawnZ[slot] = state.targetZ[slot] = state.wanderOriginZ[slot] = state.z[slot];
+            if (gliding.get(slot)) wings(state, slot, false);
+            restoreHand(state, slot);
+        }
+    }
+
+    void pose(int slot, Take.Frame frame, boolean newItem) {
+        CrowdState state = arena.current();
+        state.x[slot] = frame.x();
+        state.y[slot] = frame.y();
+        state.z[slot] = frame.z();
+        state.yaw[slot] = state.desiredYaw[slot] = frame.yaw();
+        state.pitch[slot] = state.desiredPitch[slot] = frame.pitch();
+        int flags = state.flags[slot] & ~(CrowdState.CROUCHING | CrowdState.SPRINTING | CrowdState.ANIMATE_INTENT);
+        if (frame.crouching()) flags |= CrowdState.CROUCHING;
+        if (frame.sprinting()) flags |= CrowdState.SPRINTING;
+        if (frame.swing()) flags |= CrowdState.ANIMATE_INTENT;
+        state.flags[slot] = flags;
+        wings(state, slot, frame.gliding());
+
+        if (frame.gliding() && tick % 3 == 0) {
+            org.bukkit.World world = terrain.worldAt(state.worldIndex[slot]);
+            if (world != null) world.spawnParticle(org.bukkit.Particle.FIREWORK, frame.x(), frame.y(), frame.z(), 3,
+                    0.1, 0.1, 0.1, 0.01);
+        }
+
+        if (newItem || tick % 40 == 0) {
+            org.bukkit.Material held = org.bukkit.Material.matchMaterial(frame.held());
+            if (held != null) showInHand(state, slot, held);
+        }
+    }
+
+    java.util.List<String> profileNames() { return profiles.names(); }
+    Profiles.Rank profileRank(String key) { return profiles.require(key).rank(); }
+    NullSummoner summoner() { return summoner; }
+    Leaderboard leaderboard() { return leaderboard; }
+
+    private org.bukkit.Location regearAt;
+
+    private java.io.File regearFile() { return new java.io.File(plugin.getDataFolder(), "regear.yml"); }
+
+    private void loadRegear() {
+        var yaml = org.bukkit.configuration.file.YamlConfiguration.loadConfiguration(regearFile());
+        org.bukkit.World world = yaml.getString("world") == null ? null : Bukkit.getWorld(yaml.getString("world"));
+        if (world == null) return;
+        applyRegear(new org.bukkit.Location(world, yaml.getDouble("x"), yaml.getDouble("y"), yaml.getDouble("z")));
+    }
+
+    private void applyRegear(org.bukkit.Location at) {
+        regearAt = at;
+        kernel.setRegear(terrain.worldIndexFor(at.getWorld()), at.getX(), at.getY(), at.getZ());
+    }
+
+    void setRegear(org.bukkit.Location at) {
+        applyRegear(at);
+        var yaml = new org.bukkit.configuration.file.YamlConfiguration();
+        yaml.set("world", at.getWorld().getName());
+        yaml.set("x", at.getX());
+        yaml.set("y", at.getY());
+        yaml.set("z", at.getZ());
+        try { KitYamlStore.saveAtomically(regearFile(), yaml); }
+        catch (java.io.IOException failed) { plugin.getLogger().warning("Could not save regear.yml: " + failed.getMessage()); }
+    }
+
+    void clearRegear() {
+        regearAt = null;
+        kernel.clearRegear();
+        regearFile().delete();
+    }
+
+    String regearStatus() {
+        return regearAt == null ? "No regear station. Stand somewhere and use /npctest regear here."
+                : String.format("Regear station at %.0f, %.0f, %.0f in %s: fighters out of healing and under 6 hearts run there, restock and come back.",
+                regearAt.getX(), regearAt.getY(), regearAt.getZ(), regearAt.getWorld().getName());
+    }
+    OrbitalCannon cannon() { return cannon; }
+    long currentTick() { return tick; }
+
+    int spawnProfile(Location center, int count, String key, double radius) {
+        double usual = spawnRadius;
+        spawnRadius = radius;
+        try { return spawnProfile(center, count, key); }
+        finally { spawnRadius = usual; }
+    }
+
+    void flyPearl(org.bukkit.World world, double x, double y, double z, double[] velocity, int ticks) {
+        int pearl = 1_400_000_000 + (pearlIds++ & 0xffff);
+        sendNear(world, x, y, z, packets.pearl(pearl, x, y, z, new Vec3(velocity[0], velocity[1], velocity[2])));
+        sendNear(world, x, y, z, packets.pearlThrow(x, y, z, tick * 31L + pearl));
+        pearlsInFlight.add(new long[] {pearl, tick + ticks});
+    }
+
+    void pearlSound(Location at) {
+        sendNear(at.getWorld(), at.getX(), at.getY(), at.getZ(),
+                packets.pearlLand(at.getX(), at.getY(), at.getZ(), tick * 31L + (long) at.getX()));
+    }
+
+    private void sendNear(org.bukkit.World world, double x, double y, double z, Packet<?> packet) {
+        for (Player viewer : Bukkit.getOnlinePlayers()) {
+            if (!viewer.getWorld().equals(world)) continue;
+            Location at = viewer.getLocation();
+            if (Math.abs(at.getX() - x) <= 128.0 && Math.abs(at.getZ() - z) <= 128.0) send(viewer, packet);
+        }
+    }
+
+    private final java.util.List<long[]> ringChunks = new java.util.ArrayList<>();
+    private static final int RING_CHUNK_CAP = 1500;
+
+    int spawnRing(org.bukkit.World world, double centerX, double centerZ, double radius, int count, String key) {
+        profiles.require(key);
+        java.util.List<RingPlan.Segment> places = RingPlan.segments(centerX, centerZ, radius, count);
+        double outermost = radius;
+        for (RingPlan.Segment place : places) outermost = Math.max(outermost, Math.hypot(place.x() - centerX, place.z() - centerZ));
+        holdChunks(world, centerX, centerZ, outermost + RingPlan.PACK, places);
+        int spawned = 0;
+        for (RingPlan.Segment place : places) {
+            Location at = groundAt(world, place.x(), world.getHighestBlockYAt((int) Math.floor(place.x()), (int) Math.floor(place.z())) + 1.0, place.z());
+            spawned += spawnProfile(at, place.count(), key, RingPlan.PACK);
+        }
+        return spawned;
+    }
+
+    private void holdChunks(org.bukkit.World world, double cx, double cz, double reach, java.util.List<RingPlan.Segment> places) {
+        java.util.LinkedHashSet<Long> wanted = new java.util.LinkedHashSet<>();
+        int minX = (int) Math.floor((cx - reach) / 16.0), maxX = (int) Math.floor((cx + reach) / 16.0);
+        int minZ = (int) Math.floor((cz - reach) / 16.0), maxZ = (int) Math.floor((cz + reach) / 16.0);
+
+        if ((long) (maxX - minX + 1) * (maxZ - minZ + 1) <= RING_CHUNK_CAP * 4L) {
+            for (int x = minX; x <= maxX; x++)
+                for (int z = minZ; z <= maxZ; z++) {
+                    double dx = (x * 16 + 8) - cx, dz = (z * 16 + 8) - cz;
+                    if (dx * dx + dz * dz <= (reach + 12.0) * (reach + 12.0) && wanted.size() < RING_CHUNK_CAP)
+                        wanted.add(((long) x << 32) ^ (z & 0xffffffffL));
+                }
+        }
+        for (RingPlan.Segment place : places) {
+            int x = (int) Math.floor(place.x()) >> 4, z = (int) Math.floor(place.z()) >> 4;
+            for (int ox = -1; ox <= 1; ox++) for (int oz = -1; oz <= 1; oz++)
+                wanted.add(((long) (x + ox) << 32) ^ ((z + oz) & 0xffffffffL));
+        }
+        for (long key : wanted) {
+            int x = (int) (key >> 32), z = (int) key;
+            world.addPluginChunkTicket(x, z, plugin);
+            world.getChunkAt(x, z);
+            ringChunks.add(new long[] {x, z});
+            ringWorld = world;
+        }
+    }
+
+    private org.bukkit.World ringWorld;
+
+    private void releaseRingChunks() {
+        if (ringWorld != null) for (long[] chunk : ringChunks) ringWorld.removePluginChunkTicket((int) chunk[0], (int) chunk[1], plugin);
+        ringChunks.clear();
+        ringWorld = null;
+    }
+
+    int spawnProfile(Location center, int count, String key) {
+        Profiles.Profile profile = profiles.require(key);
+        if (profile.kit() != null) loadouts.require(profile.kit());
+        int mode = teamMode;
+        pendingProfile = profile;
+        teamMode = 1;
+        try { return spawn(center, count, true, profile.kit()); }
+        finally { pendingProfile = null; teamMode = mode; }
+    }
+
+    int convert(Location center, int count, String key) {
+        Profiles.Profile profile = profiles.require(key);
+        LoadoutRegistry.Kit kit = profile.kit() == null ? null : loadouts.require(profile.kit());
+        int world = terrain.worldIndexFor(center.getWorld());
+        CrowdState state = arena.current();
+        java.util.PriorityQueue<double[]> nearest = new java.util.PriorityQueue<>((a, b) -> Double.compare(b[0], a[0]));
+        for (int slot = 0; slot < state.capacity; slot++) {
+            if ((state.flags[slot] & (CrowdState.ACTIVE | CrowdState.DEAD)) != CrowdState.ACTIVE
+                    || state.worldIndex[slot] != world || actorKits[slot] == null) continue;
+            double dx = state.x[slot] - center.getX(), dy = state.y[slot] - center.getY(), dz = state.z[slot] - center.getZ();
+            double away = dx * dx + dy * dy + dz * dz;
+            if (away > CONVERT_REACH * CONVERT_REACH || profile.equals(actorProfile[slot])) continue;
+            nearest.add(new double[] {away, slot});
+            if (nearest.size() > count) nearest.poll();
+        }
+        for (double[] entry : nearest) recast(state, (int) entry[1], profile, kit == null ? actorKits[(int) entry[1]] : kit);
+        if (!nearest.isEmpty() && (orderKind == NullOrder.Kind.FORMATION || orderKind == NullOrder.Kind.RING)) assignPlaces();
+        return nearest.size();
+    }
+
+    private void recast(CrowdState state, int slot, Profiles.Profile profile, LoadoutRegistry.Kit kit) {
+        names.release(slot);
+        pendingProfile = profile;
+        try { identify(state, slot); }
+        finally { pendingProfile = null; }
+        actorKits[slot] = kit;
+        actorLoadoutPackets[slot] = new ActorLoadoutPackets(state.entityId[slot], kit, packets, glint);
+        NpcDamage.reset(state, slot);
+        state.health[slot] = NpcDamage.MAX_HEALTH;
+        state.hotbarSlot[slot] = 0;
+        state.itemUseState[slot] = 0;
+        state.team[slot] = CombatRules.TEAM_A;
+        state.flags[slot] = state.flags[slot] & ~(CrowdState.NEUTRAL | CrowdState.WANDER) | CrowdState.PVP;
+        applyKitStats(state, slot, kit);
+        offhandSent[slot] = offhandLook(state, slot);
+        resend(state, slot, true);
+    }
+
+    private void identify(CrowdState state, int slot) {
+        Profiles.Profile profile = pendingProfile;
+        actorProfile[slot] = profile;
+        if (profile == null) names.reserve(slot, state.randomState[slot]);
+        else if (profile.name() != null) names.reserveFixed(slot, profile.name());
+        else if (profile.nullLook()) names.reserveScrambled(slot, state.randomState[slot]);
+        else names.reserve(slot, state.randomState[slot]);
+
+        state.guarding[slot] = 0;
+        state.rank[slot] = (byte) (profile != null ? profile.rank().ordinal() + 1 : names.isScrambled(slot) ? 1 : 0);
+        if (profile != null) profile.shape(state, slot);
+        SkillTier.Mix mix = profile != null && profile.tiers() != null ? profile.tiers()
+                : isNull(slot) ? nullTierMix : tierMix;
+        if (mix != null) mix.pick(state.randomState[slot]).apply(state, slot, state.randomState[slot] * 31L + slot);
+        else state.skillTier[slot] = 0;
+    }
+
+    private boolean isNull(int slot) {
+        return actorProfile[slot] != null ? actorProfile[slot].nullLook() : names.isScrambled(slot);
+    }
+
+    public void selectKit(String name) { selectedKitId = loadouts.require(name).id(); }
+
+    public void chooseKit(String name) {
+        selectKit(name);
+        chosenKit = selectedKitName();
+        randomKitPool = false;
+    }
+    public void unchooseKit() { chosenKit = null; }
+
+    public String chosenKit() { return chosenKit != null && hasKit(chosenKit) ? chosenKit : null; }
+
+    public String importInventory(Player player) throws java.io.IOException {
+        org.bukkit.inventory.ItemStack[] equipment = KitImport.equipment(player), hotbar = KitImport.hotbar(player),
+                pack = KitImport.pack(player);
+        if (java.util.stream.Stream.of(equipment, hotbar, pack).flatMap(java.util.Arrays::stream)
+                .allMatch(java.util.Objects::isNull))
+            throw new IllegalArgumentException("your inventory is empty");
+        String name = KitImport.kitName(player.getName());
+        saveKit(name, equipment, hotbar, pack);
+        chooseKit(name);
+        return name;
+    }
+    public String selectedKitName() { return loadouts.byId(selectedKitId).name(); }
+    public boolean hasKit(String name) {
+        try { loadouts.require(name); return true; }
+        catch (IllegalArgumentException missing) { return false; }
+    }
+    public boolean nametagsVisible() { return nametagsVisible; }
+    public LoadoutRegistry.Kit kit(String name) { return loadouts.require(name); }
+    public LoadoutRegistry.Kit kitAt(int index) { return loadouts.byId((short) index); }
+    public void setNametagsVisible(boolean visible) {
+        nametagsVisible = visible;
+        for (int v = 0; v < MAX_VIEWERS; v++) if (viewers[v] != null && viewerTeamReady[v]) {
+            send(viewers[v], teamPackets.visibilityPacket(0, visible));
+            send(viewers[v], teamPackets.visibilityPacket(1, visible));
+            send(viewers[v], teamPackets.visibilityPacket(NpcTeamPackets.NEUTRAL_TEAM, visible));
+            namesShown[v] = visible;
+        }
+    }
+
+    public boolean mortal() { return mortal; }
+    public void setMortal(boolean mortal) {
+        this.mortal = mortal;
+        arena.current().mortal = arena.next().mortal = mortal;
+    }
+    public int respawnDelayTicks() { return respawnDelayTicks; }
+    public void setRespawnDelayTicks(int ticks) {
+        if (ticks < -1 || ticks > 72_000) throw new IllegalArgumentException("respawn delay must be -1..72000 ticks");
+        respawnDelayTicks = ticks;
+        arena.current().respawnDelayTicks = arena.next().respawnDelayTicks = ticks;
+    }
+
+    private ViewerPrefs viewerPrefs;
+    ViewerPrefs viewerPrefs() {
+        if (viewerPrefs == null) viewerPrefs = ViewerPrefs.load(new java.io.File(plugin.getDataFolder(), "viewer-settings.yml"));
+        return viewerPrefs;
+    }
+    void saveViewerPrefs() {
+        try { plugin.getDataFolder().mkdirs(); viewerPrefs().save(new java.io.File(plugin.getDataFolder(), "viewer-settings.yml")); }
+        catch (java.io.IOException failed) { plugin.getLogger().warning("Could not save viewer-settings.yml: " + failed.getMessage()); }
+    }
+    double serverViewRadius(Player player) {
+        int distance = player.getClientViewDistance();
+        if (distance <= 0) distance = player.getSendViewDistance();
+        if (distance <= 0) distance = player.getWorld().getViewDistance();
+        return Math.max(16.0, Math.min(viewDistance, distance * 16.0));
+    }
+
+    public int visibleCap() { return visibleCap; }
+    public void setVisibleCap(int cap) {
+        if (cap < 1 || cap > capacity) throw new IllegalArgumentException("visible cap must be between 1 and " + capacity);
+        visibleCap = cap;
+        for (ViewerState viewer : viewerStates) if (viewer != null) viewer.setVisibleCap(cap);
+    }
+    public double bandwidthMultiplier() { return bandwidthMultiplier; }
+    public void setBandwidthMultiplier(double multiplier) {
+        if (!Double.isFinite(multiplier) || multiplier < 0.25 || multiplier > 8.0)
+            throw new IllegalArgumentException("bandwidth multiplier must be 0.25..8.0");
+        bandwidthMultiplier = multiplier;
+        for (ViewerState viewer : viewerStates) if (viewer != null) viewer.setBandwidthMultiplier(multiplier);
+    }
+    public boolean paused() { return paused; }
+    public void setPaused(boolean paused) { this.paused = paused; }
+    public boolean spawnPvp() { return spawnPvp; }
+    public void setSpawnPvp(boolean pvp) { spawnPvp = pvp; }
+    public int teamMode() { return teamMode; }
+    public void setTeamMode(int mode) {
+        if (mode < 0 || mode > 3) throw new IllegalArgumentException("team mode must be 0..3");
+        teamMode = mode;
+    }
+    public boolean spawnNeutralMode() { return spawnNeutral; }
+    public void setSpawnNeutralMode(boolean neutral) { spawnNeutral = neutral; }
+    public int spawnCount() { return spawnCount; }
+    public void setSpawnCount(int count) { spawnCount = Math.max(1, Math.min(capacity, count)); }
+    public boolean dropItems() { return dropItems; }
+    public void setDropItems(boolean drop) { dropItems = drop; }
+    public boolean mobsAttack() { return router.living.mobsAttack; }
+    public void setMobsAttack(boolean attack) { router.living.mobsAttack = attack; }
+    public boolean swarmLonePlayer() { return kernel.swarmLonePlayer(); }
+    public void setSwarmLonePlayer(boolean swarm) { kernel.setSwarmLonePlayer(swarm); }
+    public int maxAttackers() { return maxAttackers; }
+    public void setMaxAttackers(int max) {
+        maxAttackers = Math.max(0, Math.min(1_000, max));
+        kernel.setMaxAttackersPerPlayer(maxAttackers);
+    }
+    public int actorCount() {
+        CrowdState state = arena.current();
+        int count = 0;
+        for (int slot = 0; slot < spawner.activeCount(); slot++)
+            if ((state.flags[slot] & CrowdState.ACTIVE) != 0) count++;
+        return count;
+    }
+
+    public int spawnConfigured(Location center) {
+        return spawnNeutral ? spawnNeutral(center, spawnCount, null) : spawn(center, spawnCount, spawnPvp);
+    }
+
+    public int setAllModes(int mode) {
+        CrowdState state = arena.current();
+        int changed = 0;
+        for (int slot = 0; slot < spawner.activeCount(); slot++) {
+            if ((state.flags[slot] & (CrowdState.ACTIVE | CrowdState.DEAD)) != CrowdState.ACTIVE) continue;
+            CrowdSpawner.setMode(state, slot, mode, teamMode);
+            changed++;
+            int id = state.entityId[slot];
+            for (int v = 0; v < MAX_VIEWERS; v++)
+                if (viewers[v] != null && viewers[v].isOnline() && viewerStates[v] != null && viewerTeamReady[v]
+                        && viewerStates[v].isVisible(slot, id))
+                    send(viewers[v], teamPackets.membershipPacket(stateTeam(state, slot), java.util.List.of(npcName(slot))));
+        }
+        return changed;
+    }
+
+    public int healAll() {
+        CrowdState state = arena.current();
+        int healed = 0;
+        for (int slot = 0; slot < spawner.activeCount(); slot++) {
+            if ((state.flags[slot] & (CrowdState.ACTIVE | CrowdState.DEAD)) != CrowdState.ACTIVE) continue;
+            state.health[slot] = NpcDamage.MAX_HEALTH;
+            state.fireTicks[slot] = state.poisonTicks[slot] = state.witherTicks[slot] = 0;
+            state.frozenTicks[slot] = 0;
+            healed++;
+        }
+        return healed;
+    }
+
+    private CrowdSpawner.Placer placer(org.bukkit.World world) {
+        int[][] around = {{0, 0}, {1, 0}, {-1, 0}, {0, 1}, {0, -1}, {1, 1}, {-1, -1}, {1, -1}, {-1, 1}, {2, 0}, {0, 2}};
+        java.util.HashMap<Long, Integer> columns = new java.util.HashMap<>();
+        return (x, z) -> {
+            for (int[] step : around) {
+                int blockX = (int) Math.floor(x) + step[0], blockZ = (int) Math.floor(z) + step[1];
+                if (!world.isChunkLoaded(blockX >> 4, blockZ >> 4)) continue;
+                int y = columns.computeIfAbsent((long) blockX << 32 | blockZ & 0xffffffffL,
+                        key -> Ground.standingY(at -> groundBlock(world, blockX, at, blockZ),
+                                world.getHighestBlockYAt(blockX, blockZ), world.getMinHeight()));
+                if (y == Ground.NONE) continue;
+                boolean moved = step[0] != 0 || step[1] != 0;
+                return new double[] {moved ? blockX + 0.5 : x, y, moved ? blockZ + 0.5 : z};
+            }
+            return null;
+        };
+    }
+
+    private static Ground.Block groundBlock(org.bukkit.World world, int x, int y, int z) {
+        if (y >= world.getMaxHeight()) return Ground.Block.OPEN;
+        org.bukkit.block.Block block = world.getBlockAt(x, y, z);
+        org.bukkit.Material type = block.getType();
+        if (org.bukkit.Tag.LEAVES.isTagged(type)) return Ground.Block.LEAVES;
+        if (org.bukkit.Tag.LOGS.isTagged(type)) return Ground.Block.LOG;
+
+        return block.isPassable() && !block.isLiquid() ? Ground.Block.OPEN : Ground.Block.SOLID;
+    }
+
+    public int gather(Location center) {
+        CrowdState state = arena.current();
+        int world = terrain.worldIndexFor(center.getWorld());
+        CollisionWorldCache collision = terrain.cacheAt(world);
+        int total = actorCount(), moved = 0;
+        CrowdSpawner.Placer placer = placer(center.getWorld());
+        for (int slot = 0; slot < spawner.activeCount(); slot++) {
+            if ((state.flags[slot] & (CrowdState.ACTIVE | CrowdState.DEAD)) != CrowdState.ACTIVE) continue;
+            double radial = total <= 1 ? 0.0 : spawnRadius * Math.sqrt(moved / (double) (total - 1));
+            double angle = moved * 2.399963229728653;
+            double x = center.getX() + Math.cos(angle) * radial, z = center.getZ() + Math.sin(angle) * radial;
+            double y;
+            double[] place = placer.place(x, z);
+            if (place != null) {
+                x = place[0];
+                y = place[1];
+                z = place[2];
+            } else {
+                int surface = collision == null ? Integer.MIN_VALUE
+                        : collision.surfaceHeightAt((int) Math.floor(x), (int) Math.floor(z));
+                y = surface == Integer.MIN_VALUE ? center.getY() : surface + 1.0;
+            }
+            state.worldIndex[slot] = world;
+            state.x[slot] = state.targetX[slot] = state.spawnX[slot] = state.wanderOriginX[slot] = x;
+            state.y[slot] = state.targetY[slot] = state.spawnY[slot] = y;
+            state.z[slot] = state.targetZ[slot] = state.spawnZ[slot] = state.wanderOriginZ[slot] = z;
+            state.vx[slot] = state.vy[slot] = state.vz[slot] = 0.0f;
+            state.fallDistance[slot] = state.landedFall[slot] = 0.0f;
+            state.knockbackTicks[slot] = 0;
+            moved++;
+        }
+        return moved;
+    }
+
+    public boolean randomKitPool() { return randomKitPool; }
+    public void setRandomKitPool(boolean enabled) { randomKitPool = enabled; }
+    public double movementSpeed() { return kernel.movementSpeed(); }
+    public void setMovementSpeed(double value) { kernel.setMovementSpeed(value); }
+    public double aggression() { return kernel.aggression(); }
+    public void setAggression(double value) { kernel.setAggression(value); }
+    public double headTracking() { return kernel.headTracking(); }
+    public void setHeadTracking(double value) { kernel.setHeadTracking(value); }
+    public int kitCount() { return loadouts.size(); }
+    public String kitNameAt(int index) { return loadouts.byId((short) index).name(); }
+    public void cycleSelectedKit() {
+        selectedKitId = (short) ((Short.toUnsignedInt(selectedKitId) + 1) % loadouts.size());
+    }
+    public void toggleRandomKitPool() { randomKitPool = !randomKitPool; }
+
+    public void applySelectedKitToAll() {
+        LoadoutRegistry.Kit kit = loadouts.byId(selectedKitId);
+        CrowdState current = arena.current(), next = arena.next();
+        for (int slot = 0; slot < current.capacity; slot++) {
+            if ((current.flags[slot] & CrowdState.ACTIVE) == 0) continue;
+            actorKits[slot] = kit;
+            actorLoadoutPackets[slot] = new ActorLoadoutPackets(current.entityId[slot], kit, packets, glint);
+            applyKitStats(current, slot, kit);
+            applyKitStats(next, slot, kit);
+        }
+        for (int v = 0; v < MAX_VIEWERS; v++) {
+            Player viewer = viewers[v];
+            if (viewer == null) continue;
+            ViewerState state = viewerStates[v];
+            if (state == null) continue;
+            for (int i = 0; i < state.visibleCount; i++) {
+                int slot = state.visibleSlot(i);
+                if (slot >= 0 && slot < current.capacity && actorLoadoutPackets[slot] != null)
+                    send(viewer, actorLoadoutPackets[slot].initialEquipment());
+            }
+        }
+    }
+
+    private static void applyKitStats(CrowdState state, int slot, LoadoutRegistry.Kit kit) {
+        state.loadoutId[slot] = kit.id();
+        state.armorPoints[slot] = kit.armorPoints();
+        state.armorToughness[slot] = kit.armorToughness();
+        state.protectionEpf[slot] = kit.protectionEpf();
+        state.armorKnockbackResistance[slot] = kit.knockbackResistance();
+        state.fireEpf[slot] = kit.fireEpf();
+        state.blastEpf[slot] = kit.blastEpf();
+        state.projectileEpf[slot] = kit.projectileEpf();
+        state.featherFallingEpf[slot] = kit.featherFallingEpf();
+        state.explosionKnockbackResistance[slot] = kit.explosionKnockbackResistance();
+        state.fireProtectionLevel[slot] = kit.fireProtectionLevel();
+        state.respirationLevel[slot] = kit.respirationLevel();
+        state.freezeImmune[slot] = (byte) (kit.freezeImmune() ? 1 : 0);
+        state.hasShield[slot] = (byte) (kit.shield() ? 1 : 0);
+        Supplies supplies = kit.supplies();
+        state.potsCarried[slot] = (byte) supplies.pots();
+        state.pearlsCarried[slot] = (byte) supplies.pearls();
+        state.websCarried[slot] = (byte) supplies.webs();
+        state.cartsCarried[slot] = (byte) supplies.carts();
+        state.creepersCarried[slot] = (byte) supplies.creepers();
+        state.crystalsCarried[slot] = (byte) supplies.crystals();
+        state.anchorsCarried[slot] = (byte) supplies.anchors();
+        state.windCarried[slot] = (byte) supplies.windCharges();
+        state.rocketsCarried[slot] = (byte) supplies.rockets();
+        state.huntsFliers[slot] = (byte) (hunterOfFliers && supplies.rockets() > 0 && hasMace(kit) ? 1 : 0);
+        state.buffsCarried[slot] = (byte) supplies.buffs();
+        state.buffMask[slot] = (byte) supplies.buffMask();
+        state.arrowsCarried[slot] = (byte) supplies.arrows();
+        state.crossbow[slot] = "crossbow".equals(supplies.shooter()) ? CrowdState.CROSSBOW_EMPTY : 0;
+        state.blocksCarried[slot] = (byte) supplies.blocks();
+        state.foodCarried[slot] = (byte) supplies.food();
+        int base = slot * CrowdState.HOTBAR_SIZE;
+        for (int hotbar = 0; hotbar < CrowdState.HOTBAR_SIZE; hotbar++) {
+            state.weaponDamageByHotbar[base + hotbar] = kit.attackDamage(hotbar);
+            state.weaponCooldownByHotbar[base + hotbar] = (short) kit.attackCooldownTicks(hotbar);
+            state.weaponCritBonusByHotbar[base + hotbar] = kit.critBonus(hotbar);
+            state.fireAspectByHotbar[base + hotbar] = (byte) kit.fireAspectLevel(hotbar);
+            state.knockbackByHotbar[base + hotbar] = (byte) kit.knockbackLevel(hotbar);
+            state.weaponKindByHotbar[base + hotbar] = kit.hotbarItemKind(hotbar);
+        }
+
+        int reserve = Math.max(0, supplies.totems() - (kit.offhandKind() == ItemKinds.TOTEM ? 1 : 0));
+        CombatGenomeRules.equipTotems(state, slot, kit.offhandKind() == ItemKinds.TOTEM, reserve);
+
+        if (kit.shield() && reserve > 0) state.hasShield[slot] = 0;
+        int selected = state.hotbarSlot[slot] & 0xff;
+        state.attackDamage[slot] = kit.attackDamage(selected);
+        state.attackCooldownPeriod[slot] = (short) kit.attackCooldownTicks(selected);
+    }
+
+    public void saveKit(String name, org.bukkit.inventory.ItemStack[] armor,
+                        org.bukkit.inventory.ItemStack[] hotbar) throws java.io.IOException {
+        saveKit(name, armor, hotbar, null);
+    }
+
+    public void saveKit(String name, org.bukkit.inventory.ItemStack[] armor,
+                        org.bukkit.inventory.ItemStack[] hotbar, org.bukkit.inventory.ItemStack[] pack)
+            throws java.io.IOException {
+        if (name == null || !name.matches("[A-Za-z0-9_-]{1,32}"))
+            throw new IllegalArgumentException("kit name must use 1..32 letters, digits, underscores, or hyphens");
+        if (armor == null || armor.length != 5 || hotbar == null || hotbar.length != CrowdState.HOTBAR_SIZE)
+            throw new IllegalArgumentException("kit requires five equipment items and nine hotbar items");
+        java.io.File file = new java.io.File(plugin.getDataFolder(), "kits.yml");
+        org.bukkit.configuration.file.YamlConfiguration yaml =
+                org.bukkit.configuration.file.YamlConfiguration.loadConfiguration(file);
+        String base = "kits." + name;
+        writeKitItems(yaml, base, armor, hotbar);
+
+        if (pack != null) yaml.set(base + ".inventory", java.util.Arrays.stream(pack)
+                .map(KitYamlStore::serializeItem).toList());
+        LoadoutRegistry candidate = new LoadoutRegistry();
+        loadKits(candidate, yaml);
+        String previousSelection = selectedKitName();
+        KitYamlStore.saveAtomically(file, yaml);
+        loadouts = candidate;
+        try { selectedKitId = loadouts.require(previousSelection).id(); }
+        catch (IllegalArgumentException missing) { selectedKitId = loadouts.defaultKitId(); }
+    }
+
+    public void duplicateKit(String sourceName, String name, org.bukkit.inventory.ItemStack[] armor,
+                             org.bukkit.inventory.ItemStack[] hotbar, org.bukkit.inventory.ItemStack[] pack) throws java.io.IOException {
+        if (name == null || !name.matches("[A-Za-z0-9_-]{1,32}"))
+            throw new IllegalArgumentException("kit name must use 1..32 letters, digits, underscores, or hyphens");
+        loadouts.require(sourceName);
+        if (hasKit(name)) throw new IllegalArgumentException("kit already exists: " + name);
+        java.io.File file = new java.io.File(plugin.getDataFolder(), "kits.yml");
+        org.bukkit.configuration.file.YamlConfiguration yaml =
+                org.bukkit.configuration.file.YamlConfiguration.loadConfiguration(file);
+        org.bukkit.configuration.ConfigurationSection source = yaml.getConfigurationSection("kits." + sourceName);
+        if (source == null) throw new IllegalArgumentException("kit YAML entry not found: " + sourceName);
+        String destination = "kits." + name;
+        for (String key : source.getKeys(true)) {
+            if (!source.isConfigurationSection(key)) yaml.set(destination + "." + key, source.get(key));
+        }
+        writeKitItems(yaml, destination, armor, hotbar);
+        if (pack != null) yaml.set(destination + ".inventory", java.util.Arrays.stream(pack)
+                .map(KitYamlStore::serializeItem).toList());
+        LoadoutRegistry candidate = new LoadoutRegistry();
+        loadKits(candidate, yaml);
+        String previousSelection = selectedKitName();
+        KitYamlStore.saveAtomically(file, yaml);
+        loadouts = candidate;
+        try { selectedKitId = loadouts.require(previousSelection).id(); }
+        catch (IllegalArgumentException missing) { selectedKitId = loadouts.defaultKitId(); }
+    }
+
+    private static void writeKitItems(org.bukkit.configuration.file.YamlConfiguration yaml, String base,
+                                      org.bukkit.inventory.ItemStack[] armor,
+                                      org.bukkit.inventory.ItemStack[] hotbar) {
+        String[] armorNames = {"helmet", "chestplate", "leggings", "boots"};
+        for (int i = 0; i < armorNames.length; i++) yaml.set(base + ".armor." + armorNames[i], KitYamlStore.serializeItem(armor[i]));
+        yaml.set(base + ".offhand", KitYamlStore.serializeItem(armor[4]));
+        java.util.ArrayList<java.util.Map<String, Object>> items = new java.util.ArrayList<>(CrowdState.HOTBAR_SIZE);
+        for (org.bukkit.inventory.ItemStack item : hotbar) items.add(KitYamlStore.serializeItem(item));
+        yaml.set(base + ".hotbar", items);
+    }
+
+    public void deleteKit(String name) throws java.io.IOException {
+        if (loadouts.size() <= 1) throw new IllegalArgumentException("the last kit cannot be deleted");
+        LoadoutRegistry.Kit deleted = loadouts.require(name);
+        org.bukkit.configuration.file.YamlConfiguration yaml = org.bukkit.configuration.file.YamlConfiguration
+                .loadConfiguration(new java.io.File(plugin.getDataFolder(), "kits.yml"));
+        String replacement = null;
+        for (int i = 0; i < loadouts.size(); i++) {
+            LoadoutRegistry.Kit candidateKit = loadouts.byId((short) i);
+            if (candidateKit.id() != deleted.id()) { replacement = candidateKit.name(); break; }
+        }
+        if (replacement == null) throw new IllegalStateException("no replacement kit found");
+        if (yaml.getString("default-kit", "").equalsIgnoreCase(name)) yaml.set("default-kit", replacement);
+        if (yaml.getString("pvp.team-a", "").equalsIgnoreCase(name)) yaml.set("pvp.team-a", replacement);
+        if (yaml.getString("pvp.team-b", "").equalsIgnoreCase(name)) yaml.set("pvp.team-b", replacement);
+        yaml.set("kits." + name, null);
+        LoadoutRegistry candidate = new LoadoutRegistry();
+        loadKits(candidate, yaml);
+        String previousSelection = selectedKitName();
+        KitYamlStore.saveAtomically(new java.io.File(plugin.getDataFolder(), "kits.yml"), yaml);
+        loadouts = candidate;
+        try { selectedKitId = loadouts.require(previousSelection).id(); }
+        catch (IllegalArgumentException missing) { selectedKitId = loadouts.defaultKitId(); }
+    }
+
+    public void assignTeamKit(int team, String name) throws java.io.IOException {
+        if (team != 0 && team != 1) throw new IllegalArgumentException("team must be 0 or 1");
+        loadouts.require(name);
+        java.io.File file = new java.io.File(plugin.getDataFolder(), "kits.yml");
+        org.bukkit.configuration.file.YamlConfiguration yaml =
+                org.bukkit.configuration.file.YamlConfiguration.loadConfiguration(file);
+        yaml.set(team == 0 ? "pvp.team-a" : "pvp.team-b", name);
+        LoadoutRegistry candidate = new LoadoutRegistry();
+        loadKits(candidate, yaml);
+        KitYamlStore.saveAtomically(file, yaml);
+        String previousSelection = selectedKitName();
+        loadouts = candidate;
+        try { selectedKitId = loadouts.require(previousSelection).id(); }
+        catch (IllegalArgumentException missing) { selectedKitId = loadouts.defaultKitId(); }
+    }
+
+    public void setKitWeight(String name, int weight) throws java.io.IOException {
+        if (weight < 0 || weight > 100_000) throw new IllegalArgumentException("kit weight must be 0..100000");
+        loadouts.require(name);
+        java.io.File file = new java.io.File(plugin.getDataFolder(), "kits.yml");
+        org.bukkit.configuration.file.YamlConfiguration yaml =
+                org.bukkit.configuration.file.YamlConfiguration.loadConfiguration(file);
+        yaml.set("kits." + name + ".weight", weight);
+        LoadoutRegistry candidate = new LoadoutRegistry();
+        loadKits(candidate, yaml);
+        String previousSelection = selectedKitName();
+        KitYamlStore.saveAtomically(file, yaml);
+        loadouts = candidate;
+        try { selectedKitId = loadouts.require(previousSelection).id(); }
+        catch (IllegalArgumentException missing) { selectedKitId = loadouts.defaultKitId(); }
+    }
+    public double spawnRadius() { return spawnRadius; }
+    void scheduleTemporaryBlockRollback(Location location, org.bukkit.Material original, org.bukkit.Material placed,
+                                        int delayTicks) {
+        int worldIndex = terrain.worldIndexFor(location.getWorld());
+        temporaryBlocks.schedule(worldIndex, location.getBlockX(), location.getBlockY(), location.getBlockZ(),
+                (short) original.ordinal(), (short) placed.ordinal(), (int) tick, delayTicks);
+    }
+    public void setSpawnRadius(double radius) {
+        if (!Double.isFinite(radius) || radius < 1.0 || radius > 128.0) {
+            throw new IllegalArgumentException("spawn radius must be between 1 and 128 blocks");
+        }
+        spawnRadius = radius;
+    }
+
+    public void clear() {
+        CrowdState state = arena.current();
+        CrowdState next = arena.next();
+        spawner.clear(state, next);
+
+        burningCarts.forEach(cart -> pearlsInFlight.add(new long[] {cart.cartEntity, 0}));
+        crystals.forEach(crystal -> pearlsInFlight.add(new long[] {crystal.entity, 0}));
+        burningCarts.clear();
+        crystals.clear();
+        summoner.cancel();
+        cannon.clear();
+        acting.dismiss();
+        releaseRingChunks();
+        gliding.clear();
+        orderSpoke(SpokeOrder.Kind.FREE, null);
+        orderNull(NullOrder.Kind.FREE);
+        arrowsOut.forEach(shot -> ((org.bukkit.entity.Arrow) shot[0]).remove());
+        arrowsOut.clear();
+        restoreTemporaryBlocks(Integer.MAX_VALUE);
+        pearlsInFlight.forEach(pearl -> pearl[1] = 0);
+        removeLandedPearls();
+        for (int v = 0; v < MAX_VIEWERS; v++) {
+            ViewerState viewer = viewerStates[v];
+            if (viewer != null && viewers[v] != null) {
+                for (int j = 0; j < viewer.visibleCount; j++) {
+                    int id = viewer.visibleEntityId(j), slot = VirtualEntityIds.slot(id, capacity);
+                    send(viewers[v], new net.minecraft.network.protocol.game.ClientboundRemoveEntitiesPacket(id));
+                    if (slot >= 0 && slot < capacity) send(viewers[v], packets.playerInfoRemove(profileId(slot)));
+                }
+            }
+            if (viewer != null) {
+                viewer.visibleCount = 0;
+                viewer.publishEmpty();
+            }
+            viewerTeamReady[v] = false;
+        }
+        java.util.Arrays.fill(actorLoadoutPackets, null);
+        java.util.Arrays.fill(actorKits, null);
+        java.util.Arrays.fill(bodyRemoved, false);
+        java.util.Arrays.fill(carried, null);
+        java.util.Arrays.fill(killerNames, null);
+        java.util.Arrays.fill(weaponNames, null);
+        java.util.Arrays.fill(creditNames, null);
+        java.util.Arrays.fill(creditSlot, -1);
+        java.util.Arrays.fill(burningSent, false);
+        names.clear();
+    }
+
+    public long lastTickNanos() { return lastTickNanos; }
+    public int visibleCount(Player player) {
+        int v = viewerIndex(player, false);
+        return v < 0 || viewerStates[v] == null ? 0 : viewerStates[v].visibleCount;
+    }
+    public long bytesPerSecond(Player player) {
+        int v = viewerIndex(player, false);
+        return v < 0 || viewerStates[v] == null ? 0 : viewerStates[v].estimatedBytesPerSecond;
+    }
+
+    private void restoreTemporaryBlocks(int now) {
+        while (temporaryBlocks.pollDue(now, temporaryBlockEntry)) {
+            org.bukkit.World world = terrain.worldAt(temporaryBlockEntry.worldIndex);
+            if (world == null || temporaryBlockEntry.originalType < 0 || temporaryBlockEntry.placedType < 0) continue;
+            org.bukkit.Material[] materials = org.bukkit.Material.values();
+            if (temporaryBlockEntry.originalType >= materials.length || temporaryBlockEntry.placedType >= materials.length) continue;
+            org.bukkit.Material placed = materials[temporaryBlockEntry.placedType];
+            org.bukkit.Material original = materials[temporaryBlockEntry.originalType];
+            org.bukkit.block.Block block = world.getBlockAt(temporaryBlockEntry.x, temporaryBlockEntry.y, temporaryBlockEntry.z);
+            if (block.getType() == placed) {
+                block.setType(original, false);
+                terrain.markExternalBlockChange(block);
+            }
+        }
+    }
+
+    private void removeLandedPearls() {
+        for (var it = pearlsInFlight.iterator(); it.hasNext(); ) {
+            long[] pearl = it.next();
+            if (pearl[1] > tick) continue;
+            it.remove();
+            for (int v = 0; v < MAX_VIEWERS; v++) {
+                if (viewers[v] != null && viewers[v].isOnline()) send(viewers[v],
+                        new net.minecraft.network.protocol.game.ClientboundRemoveEntitiesPacket((int) pearl[0]));
+            }
+        }
+    }
+
+    private void tick() {
+        long start = System.nanoTime();
+        restoreTemporaryBlocks((int) tick);
+        removeLandedPearls();
+        burnCarts();
+        runCreeperMoves();
+        setOffCrystals();
+        restorePlacingHands();
+        summoner.tick(tick);
+        followLeader();
+        dropGoneVictims();
+        cannon.tick(tick);
+        arrowsOut.removeIf(shot -> {
+            if (tick < (long) shot[1]) return false;
+            ((org.bukkit.entity.Arrow) shot[0]).remove();
+            return true;
+        });
+        terrain.refreshDirtySections();
+        int worldsCount = Math.min(worlds.length, terrain.worldCount());
+        for (int i = 0; i < worldsCount; i++) worlds[i] = terrain.cacheAt(i);
+        players.clear();
+        for (Player player : Bukkit.getOnlinePlayers()) {
+            int before = players.count;
+            players.add(((CraftPlayer) player).getHandle().getId(), terrain.worldIndexFor(player.getWorld()),
+                    player.getX(), player.getY(), player.getZ(), PlayerTargeting.isTargetable(player.getGameMode(),
+                            player.isOnline(), player.isDead(), player.isInvulnerable(), player.getHealth()),
+                    ((CraftPlayer) player).getHandle().isBlocking());
+            if (players.count > before) {
+                players.nullAlly[before] = summoner.isAlly(player.getUniqueId());
+                players.using[before] = visibleUse(((CraftPlayer) player).getHandle());
+                players.yaw[before] = player.getLocation().getYaw();
+                players.charge[before] = ((CraftPlayer) player).getHandle().getAttackStrengthScale(0.0f);
+                players.health[before] = (float) (player.getHealth() + player.getAbsorptionAmount());
+                players.elyMacer[before] = hunterOfFliers && isElyMacer(player);
+            }
+        }
+        router.tick();
+        int activeCount = spawner.activeCount();
+        if (activeCount > 0 && !paused) {
+            CrowdState previous = arena.current();
+            CrowdState next = arena.next();
+            if (HumanMovementKernel.thinsDistant(activeCount))
+                kernel.step(previous, next, activeCount, 0.05f, tick, worlds, players, players.count, fullRateRadius);
+            else kernel.step(previous, next, activeCount, 0.05f, tick, worlds, players, players.count);
+            applyAttackIntents(next);
+            if (tick % 20 == 0) scavengeGroundLoot(next, activeCount);
+            if (tick % 20 == 0) placeCobwebTraps(next, activeCount);
+            placeWaterMlg(next, activeCount);
+            arena.swap();
+            applyThorns(arena.current());
+        }
+        if (tick % 20 == 10) SpokeGuard.assign(arena.current(), activeCount, spokeGuards);
+        if (tick % 10 == 5) spokeCannons(arena.current(), activeCount, tick);
+        for (int slot = 0; slot < activeCount; slot++)
+            if ((arena.current().damageEvents[slot] & NpcDamage.EVENT_RESPAWN) != 0) flush(slot);
+        environmentTick(arena.current(), activeCount);
+        processWaterMlg(arena.current());
+        drainHits();
+
+        acting.tick();
+        if (!paused) removeBodies(arena.current(), activeCount);
+        for (int slot = 0; slot < activeCount; slot++) {
+            flush(slot);
+            flying(arena.current(), slot);
+            if ((arena.current().flags[slot] & CrowdState.ACTIVE) != 0) {
+                syncBurning(arena.current(), slot);
+                syncOffhand(arena.current(), slot);
+            }
+        }
+        releaseExpiredNames(arena.current(), activeCount);
+        nativeHits.clear();
+        viewerGrid.rebuild(arena.current(), activeCount);
+        int viewerCount = 0;
+        for (Player player : Bukkit.getOnlinePlayers()) {
+            if (viewerCount == MAX_VIEWERS) break;
+            int v = viewerCount++;
+            ensureViewerState(v);
+            if (viewers[v] != null && viewers[v] != player && !viewers[v].isOnline()) hitBridge.detach(viewers[v]);
+            boolean newViewer = viewers[v] != player;
+            viewers[v] = player;
+            if (newViewer || resyncDue(player)) resetViewerState(v);
+            int wi = terrain.worldIndexFor(player.getWorld());
+            ViewerState state = viewerStates[v];
+            state.worldIndex = wi; state.x = player.getX(); state.y = player.getY(); state.z = player.getZ();
+            state.playerEntityId = ((CraftPlayer) player).getHandle().getId();
+            int clientViewDistance = player.getClientViewDistance();
+            if (clientViewDistance <= 0) clientViewDistance = player.getSendViewDistance();
+            if (clientViewDistance <= 0) clientViewDistance = player.getWorld().getViewDistance();
+            state.trackingRadius = Math.max(16.0, Math.min(viewDistance, clientViewDistance * 16.0));
+            UUID chosenBy = player.getUniqueId();
+            state.trackingRadius = Math.max(ViewerPrefs.MIN_RADIUS, viewerPrefs().radius(chosenBy, state.trackingRadius));
+            int chosenCap = Math.min(capacity, viewerPrefs().cap(chosenBy, visibleCap));
+            if (state.visibleCap != chosenCap) state.setVisibleCap(chosenCap);
+            Vector direction = player.getEyeLocation().getDirection();
+            state.lookX = direction.getX(); state.lookZ = direction.getZ();
+            viewerSchedulers[v].update(state, arena.current(), activeCount, viewerGrid, tick);
+            emitViewer(v, player, state);
+            effectsSent[v] = 0;
+            syncNametags(v, player, state);
+            hitBridge.attach(player, state, arena.current());
+        }
+        for (int v = viewerCount; v < MAX_VIEWERS; v++) {
+            if (viewers[v] != null) {
+                if (!viewers[v].isOnline()) hitBridge.detach(viewers[v]);
+                viewers[v] = null;
+                viewerStates[v] = null;
+                viewerSchedulers[v] = null;
+                sentX[v] = sentY[v] = sentZ[v] = null;
+            }
+        }
+        tick++;
+        lastTickNanos = System.nanoTime() - start;
+    }
+
+    private void syncNametags(int v, Player viewer, ViewerState state) {
+        if (!viewerTeamReady[v]) return;
+        boolean show = nametagsVisible && ViewerState.showNames(state.visibleCount, namesShown[v], nametagLimit);
+        if (show == namesShown[v]) return;
+        namesShown[v] = show;
+        send(viewer, teamPackets.visibilityPacket(0, show));
+        send(viewer, teamPackets.visibilityPacket(1, show));
+        send(viewer, teamPackets.visibilityPacket(NpcTeamPackets.NEUTRAL_TEAM, show));
+    }
+
+    private boolean mayShowEffect(int v, CrowdState state, int slot) {
+        double dx = state.x[slot] - viewerStates[v].x, dz = state.z[slot] - viewerStates[v].z;
+        if (dx * dx + dz * dz > EFFECT_DISTANCE * EFFECT_DISTANCE || effectsSent[v] >= EFFECTS_PER_TICK) return false;
+        effectsSent[v]++;
+        return true;
+    }
+
+    private void emitViewer(int viewerIndex, Player viewer, ViewerState state) {
+        for (int i = 0; i < state.removedCount; i++) {
+            int id = state.removedActorId(i), slot = VirtualEntityIds.slot(id, capacity);
+            send(viewer, new net.minecraft.network.protocol.game.ClientboundRemoveEntitiesPacket(id));
+            if (slot >= 0 && slot < capacity) send(viewer, packets.playerInfoRemove(profileId(slot)));
+        }
+        for (int i = 0; i < state.spawnCount; i++) {
+            int id = state.spawnedActorId(i), slot = VirtualEntityIds.slot(id, capacity);
+            if (slot < 0 || slot >= capacity) continue;
+            CrowdState a = arena.current();
+            LoadoutRegistry.Kit kit = actorKits[slot];
+            if (kit == null || actorLoadoutPackets[slot] == null || bodyRemoved[slot]) continue;
+            boolean crouching = (a.flags[slot] & CrowdState.CROUCHING) != 0;
+            Packet<?>[] spawn = packets.spawn(id, profileId(slot), npcName(slot), a.x[slot], a.y[slot], a.z[slot],
+                    a.yaw[slot], a.pitch[slot], crouching, a.itemUseState[slot], skinTexture(slot, kit), skinSignature(slot, kit));
+            for (Packet<?> packet : spawn) send(viewer, packet);
+            boolean fallen = (a.flags[slot] & CrowdState.DEAD) != 0;
+            if (fallen) send(viewer, packets.deathPose(id));
+            if (a.fireTicks[slot] > 0) send(viewer, packets.burning(id, true));
+            if (!fallen || !dropsKit(a, slot)) {
+                send(viewer, actorLoadoutPackets[slot].initialEquipment());
+                if (offhandLook(a, slot) != 0) send(viewer, offhandPacket(a, slot));
+            }
+            sentX[viewerIndex][slot] = a.x[slot]; sentY[viewerIndex][slot] = a.y[slot]; sentZ[viewerIndex][slot] = a.z[slot];
+        }
+        if (state.spawnCount > 0) {
+            if (!viewerTeamReady[viewerIndex]) {
+                send(viewer, teamPackets.teamDefinitionPacket(0));
+                send(viewer, teamPackets.teamDefinitionPacket(1));
+                send(viewer, teamPackets.teamDefinitionPacket(NpcTeamPackets.DEAD_TEAM));
+                send(viewer, teamPackets.visibilityPacket(0, nametagsVisible));
+                send(viewer, teamPackets.visibilityPacket(1, nametagsVisible));
+                send(viewer, teamPackets.teamDefinitionPacket(NpcTeamPackets.NEUTRAL_TEAM));
+                send(viewer, teamPackets.visibilityPacket(NpcTeamPackets.NEUTRAL_TEAM, nametagsVisible));
+                viewerTeamReady[viewerIndex] = true;
+                namesShown[viewerIndex] = nametagsVisible;
+            }
+            ArrayList<String> teamA = new ArrayList<>(), teamB = new ArrayList<>(), fallen = new ArrayList<>(),
+                    neutrals = new ArrayList<>();
+            for (int i = 0; i < state.spawnCount; i++) {
+                int slot = VirtualEntityIds.slot(state.spawnedActorId(i), capacity);
+                if (slot < 0 || slot >= capacity) continue;
+                if ((arena.current().flags[slot] & CrowdState.DEAD) != 0) fallen.add(npcName(slot));
+                else if (stateTeam(arena.current(), slot) == NpcTeamPackets.NEUTRAL_TEAM) neutrals.add(npcName(slot));
+                else if (stateTeam(arena.current(), slot) == 0) teamA.add(npcName(slot)); else teamB.add(npcName(slot));
+            }
+            if (!teamA.isEmpty()) send(viewer, teamPackets.membershipPacket(0, teamA));
+            if (!teamB.isEmpty()) send(viewer, teamPackets.membershipPacket(1, teamB));
+            if (!neutrals.isEmpty())
+                send(viewer, teamPackets.membershipPacket(NpcTeamPackets.NEUTRAL_TEAM, neutrals));
+            if (!fallen.isEmpty()) send(viewer, teamPackets.membershipPacket(NpcTeamPackets.DEAD_TEAM, fallen));
+        }
+        for (int i = 0; i < state.updateCount; i++) {
+            int slot = VirtualEntityIds.slot(state.updatedActorId(i), capacity);
+            if (slot < 0 || slot >= capacity) continue;
+            CrowdState a = arena.current();
+            int dx = RelativeMoveDelta.encode(a.x[slot], sentX[viewerIndex], slot);
+            int dy = RelativeMoveDelta.encode(a.y[slot], sentY[viewerIndex], slot);
+            int dz = RelativeMoveDelta.encode(a.z[slot], sentZ[viewerIndex], slot);
+            if (Math.abs(dx) > Short.MAX_VALUE || Math.abs(dy) > Short.MAX_VALUE || Math.abs(dz) > Short.MAX_VALUE
+                    || ViewerResync.due(tick, slot, resyncTicks)) {
+                sendExactPosition(viewerIndex, viewer, a, slot);
+            } else {
+                send(viewer, packets.move(a.entityId[slot], (short) dx, (short) dy, (short) dz,
+                        angle(a.yaw[slot]), angle(a.pitch[slot]), (a.flags[slot] & CrowdState.GROUNDED) != 0));
+            }
+            send(viewer, packets.head(a.entityId[slot], angle(a.yaw[slot])));
+        }
+        for (int i = 0; i < state.poseUpdateCount; i++) {
+            int id = state.poseUpdateActorId(i), slot = VirtualEntityIds.slot(id, capacity);
+            if (slot < 0 || slot >= capacity) continue;
+            int flags = arena.current().flags[slot];
+            if ((flags & CrowdState.DEAD) != 0) send(viewer, packets.deathPose(id));
+            else send(viewer, packets.pose(id, (flags & CrowdState.CROUCHING) != 0));
+        }
+        for (int i = 0; i < state.equipmentUpdateCount; i++) {
+            int id = state.equipmentUpdateActorId(i), slot = VirtualEntityIds.slot(id, capacity);
+            if (slot >= 0 && slot < capacity && actorLoadoutPackets[slot] != null
+                    && (arena.current().flags[slot] & CrowdState.DEAD) == 0) {
+                int hotbar = state.equipmentHotbarSlot(i) & 0xff;
+                int kindIndex = slot * CrowdState.HOTBAR_SIZE + hotbar;
+                send(viewer, arena.current().weaponKindByHotbar[kindIndex] == ItemKinds.EMPTY_BUCKET
+                        ? actorLoadoutPackets[slot].emptyBucketPacket()
+                        : actorLoadoutPackets[slot].hotbarPacket(hotbar));
+            }
+        }
+        for (int i = 0; i < state.itemUseUpdateCount; i++) {
+            int id = state.itemUseUpdateActorId(i), slot = VirtualEntityIds.slot(id, capacity);
+            if (slot >= 0 && slot < capacity && actorLoadoutPackets[slot] != null) {
+                send(viewer, actorLoadoutPackets[slot].itemUsePacket(state.itemUseState(i)));
+            }
+        }
+        for (int i = 0; i < state.animateCount; i++) send(viewer, packets.swing(state.animatedActorId(i)));
+    }
+
+    private void sendExactPosition(int viewerIndex, Player viewer, CrowdState a, int slot) {
+        if (sentX[viewerIndex] == null) return;
+        send(viewer, new net.minecraft.network.protocol.game.ClientboundTeleportEntityPacket(a.entityId[slot],
+                new net.minecraft.world.entity.PositionMoveRotation(new Vec3(a.x[slot], a.y[slot], a.z[slot]), Vec3.ZERO,
+                        a.yaw[slot], a.pitch[slot]), java.util.Set.of(), (a.flags[slot] & CrowdState.GROUNDED) != 0));
+        sentX[viewerIndex][slot] = a.x[slot]; sentY[viewerIndex][slot] = a.y[slot]; sentZ[viewerIndex][slot] = a.z[slot];
+    }
+
+    private static final double MELEE_LIMIT = 6.5;
+
+    private void applyAttackIntents(CrowdState state) {
+        for (int i = 0; i < spawner.activeCount(); i++) {
+            if ((state.flags[i] & CrowdState.ATTACK_INTENT) == 0) continue;
+            int playerId = state.combatTargetPlayerId[i];
+            for (Player player : Bukkit.getOnlinePlayers()) {
+                ServerPlayer target = ((CraftPlayer) player).getHandle();
+                if (target.getId() != playerId || terrain.worldIndexFor(player.getWorld()) != state.worldIndex[i]
+                        || !PlayerTargeting.isTargetable(player.getGameMode(), player.isOnline(), player.isDead(),
+                        player.isInvulnerable(), player.getHealth())) continue;
+                if (Math.abs(target.getY() - state.y[i]) > 2.5) continue;
+
+                if (Math.hypot(target.getX() - state.x[i], target.getZ() - state.z[i]) > MELEE_LIMIT) continue;
+                if (target.level() instanceof ServerLevel level) {
+                    int hotbar = state.hotbarSlot[i] & 0xff;
+                    int weaponIndex = i * CrowdState.HOTBAR_SIZE + hotbar;
+
+                    DamageSource source = new DamageSource(level.registryAccess().lookupOrThrow(Registries.DAMAGE_TYPE)
+                            .getOrThrow(DamageTypes.PLAYER_ATTACK), new Vec3(state.x[i], state.y[i] + 1.0, state.z[i]))
+                            .knownCause(org.bukkit.event.entity.EntityDamageEvent.DamageCause.ENTITY_ATTACK);
+                    boolean blocking = target.isBlocking();
+                    attackingSlot = i;
+                    boolean hurt;
+                    try {
+                        float blow = CombatGenomeRules.swingDamage(state, i);
+                        if (maceBreach > 0 && state.weaponKindByHotbar[weaponIndex] == ItemKinds.MACE)
+                            blow *= breachBoost(target, source, blow, maceBreach);
+                        hurt = target.hurtServer(level, source, blow);
+                    } finally {
+                        attackingSlot = -1;
+                    }
+                    if (!hurt) {
+                        if (blocking && state.weaponKindByHotbar[weaponIndex] == ItemKinds.AXE) {
+                            target.stopUsingItem();
+                            target.getCooldowns().addCooldown(net.minecraft.core.registries.BuiltInRegistries.ITEM
+                                    .getKey(net.minecraft.world.item.Items.SHIELD), 100);
+                        }
+                        continue;
+                    }
+                    thorns(target, i);
+
+                    float extra = CombatHitRules.extraKnockback((state.flags[i] & CrowdState.SPRINTING) != 0
+                            && CombatGenomeRules.isChargedSwing(state, i),
+                            state.knockbackByHotbar[weaponIndex] & 0xff);
+                    if (extra > 0.0f) {
+                        double yaw = Math.toRadians(state.yaw[i]);
+                        target.knockback(extra, Math.sin(yaw), -Math.cos(yaw), source, 0.0f);
+                        state.flags[i] &= ~CrowdState.SPRINTING;
+                    }
+                }
+            }
+        }
+    }
+
+    private static float breachBoost(ServerPlayer target, DamageSource source, float damage, int level) {
+        float armor = (float) target.getArmorValue();
+        float toughness = (float) target.getAttributeValue(net.minecraft.world.entity.ai.attributes.Attributes.ARMOR_TOUGHNESS);
+        float plain = net.minecraft.world.damagesource.CombatRules.getDamageAfterAbsorb(target, damage, source, armor, toughness);
+        float pierced = net.minecraft.world.damagesource.CombatRules.getDamageAfterAbsorb(target, damage, source,
+                armor * Math.max(0.0f, 1.0f - 0.15f * level), toughness);
+        return plain > 0.001f ? Math.max(1.0f, pierced / plain) : 1.0f;
+    }
+
+    private void thorns(ServerPlayer victim, int attacker) {
+        var thorns = victim.level().registryAccess().lookupOrThrow(Registries.ENCHANTMENT)
+                .getOrThrow(net.minecraft.world.item.enchantment.Enchantments.THORNS);
+        for (net.minecraft.world.entity.EquipmentSlot armor : ARMOR) {
+            int level = victim.getItemBySlot(armor).getEnchantments().getLevel(thorns);
+            if (level <= 0) continue;
+            var random = victim.getRandom();
+            float damage = HazardRules.thornsDamage(level, random.nextFloat(), random.nextFloat());
+
+            if (damage > 0.0f && thornCount < thornSlots.length) {
+                thornSlots[thornCount] = attacker;
+                thornDamage[thornCount] = damage;
+                thornNames[thornCount++] = victim.getBukkitEntity().displayName();
+            }
+        }
+    }
+
+    private void applyThorns(CrowdState state) {
+        for (int i = 0; i < thornCount; i++) {
+            int slot = thornSlots[i];
+            if (NpcDamage.hurt(state, slot, DamageKind.THORNS, thornDamage[i], NpcDamage.EXTERNAL) > NpcDamage.BLOCKED)
+                attribute(slot, thornNames[i], null);
+            flush(slot);
+            thornNames[i] = null;
+        }
+        thornCount = 0;
+    }
+
+    private static boolean hasMace(LoadoutRegistry.Kit kit) {
+        for (int hotbar = 0; hotbar < CrowdState.HOTBAR_SIZE; hotbar++)
+            if (kit.hotbarItemKind(hotbar) == ItemKinds.MACE) return true;
+        return false;
+    }
+
+    private static boolean isElyMacer(Player player) {
+        var inventory = player.getInventory();
+        var chest = inventory.getChestplate();
+        if (chest == null || chest.getType() != org.bukkit.Material.ELYTRA) return false;
+        for (int slot = 0; slot < 9; slot++) {
+            var item = inventory.getItem(slot);
+            if (item != null && item.getType() == org.bukkit.Material.MACE) return true;
+        }
+        return false;
+    }
+
+    private static byte visibleUse(ServerPlayer player) {
+        if (!player.isUsingItem()) return PlayerSnapshot.USING_NOTHING;
+        net.minecraft.world.item.ItemStack used = player.getUseItem();
+        if (used.is(net.minecraft.world.item.Items.BOW) || used.is(net.minecraft.world.item.Items.CROSSBOW)
+                || used.is(net.minecraft.world.item.Items.TRIDENT)) return PlayerSnapshot.USING_BOW;
+        return used.has(net.minecraft.core.component.DataComponents.CONSUMABLE)
+                ? PlayerSnapshot.USING_FOOD : PlayerSnapshot.USING_NOTHING;
+    }
+
+    public String personalitySummary() {
+        return Persona.summary(arena.current(), arena.current().capacity);
+    }
+
+    private void scavengeGroundLoot(CrowdState state, int activeCount) {
+        if (activeCount == 0) return;
+        int checks = Math.min(64, activeCount);
+        for (int i = 0; i < checks; i++) {
+            int slot = lootScanCursor++ % activeCount;
+            if ((state.flags[slot] & (CrowdState.ACTIVE | CrowdState.WANDER | CrowdState.DEAD))
+                    != (CrowdState.ACTIVE | CrowdState.WANDER)
+                    || !LootScavengingRules.hasGreed(GenomeTraits.trait(state.personalityGenome[slot], GenomeTraits.LOOT_GREED))) continue;
+            org.bukkit.World world = terrain.worldAt(state.worldIndex[slot]);
+            if (world == null) continue;
+            GroundLootIndex loot = terrain.groundLoot();
+            int lootSlot = loot.nearest(state.worldIndex[slot], state.x[slot], state.y[slot], state.z[slot], 100.0);
+            org.bukkit.entity.Item closest = loot.itemAt(lootSlot);
+            if (closest == null) continue;
+            double dx = closest.getX() - state.x[slot], dy = closest.getY() - state.y[slot], dz = closest.getZ() - state.z[slot];
+            double closestDistance = dx * dx + dy * dy + dz * dz;
+
+            if (LootScavengingRules.reached(closestDistance)
+                    && (carried[slot] == null || carried[slot].size() < CARRY_LIMIT)) {
+                int itemId = closest.getEntityId(), amount = closest.getItemStack().getAmount();
+                loot.remove(closest);
+                if (carried[slot] == null) carried[slot] = new ArrayList<>();
+                carried[slot].add(closest.getItemStack().clone());
+                closest.remove();
+                state.scavengedItems[slot] += amount;
+                for (int v = 0; v < MAX_VIEWERS; v++) {
+                    Player viewer = viewers[v];
+                    if (viewer != null && viewer.isOnline() && viewerStates[v] != null
+                            && viewerStates[v].isVisibleEntityId(state.entityId[slot]))
+                        send(viewer, packets.takeItem(itemId, state.entityId[slot], amount));
+                }
+            } else {
+                state.targetX[slot] = closest.getX(); state.targetY[slot] = closest.getY(); state.targetZ[slot] = closest.getZ();
+                state.wanderDecisionTicks[slot] = 20;
+                state.flags[slot] |= CrowdState.SPRINTING;
+            }
+        }
+    }
+
+    private void placeCobwebTraps(CrowdState state, int activeCount) {
+        for (int actor = 0; actor < activeCount; actor++) {
+            if (state.combatTargetPlayerId[actor] >= 0) webPlayer(state, actor);
+            int target = state.combatTargetSlot[actor];
+            if (target < 0 || target >= activeCount || actorKits[actor] == null) continue;
+            boolean hasCobweb = false;
+            int cobwebSlot = -1;
+            for (int hotbar = 0; hotbar < CrowdState.HOTBAR_SIZE; hotbar++)
+                if (state.weaponKindByHotbar[actor * CrowdState.HOTBAR_SIZE + hotbar] == ItemKinds.COBWEB) {
+                    hasCobweb = true; cobwebSlot = hotbar;
+                }
+            double dx = state.x[target] - state.x[actor], dz = state.z[target] - state.z[actor];
+            boolean targetClose = dx * dx + dz * dz <= 16.0;
+            org.bukkit.World world = terrain.worldAt(state.worldIndex[actor]);
+            if (world == null) continue;
+            int blockX = (int) Math.floor(state.x[target]);
+            int blockY = (int) Math.floor(state.y[target]);
+            int blockZ = (int) Math.floor(state.z[target]);
+
+            if (!hasCobweb || !targetClose || tick - lastTrapTick[actor] < 80
+                    || state.websUsed[actor] >= state.websCarried[actor]
+                    || !world.isChunkLoaded(blockX >> 4, blockZ >> 4)) continue;
+            org.bukkit.block.Block block = world.getBlockAt(blockX, blockY, blockZ);
+            boolean air = block.getType().isAir();
+            if (!UtilityPlacementRules.shouldPlaceCobweb(
+                    (state.flags[actor] & (CrowdState.ACTIVE | CrowdState.PVP | CrowdState.DEAD))
+                            == (CrowdState.ACTIVE | CrowdState.PVP),
+                    hasCobweb, targetClose, air, tick, lastTrapTick[actor])) continue;
+            org.bukkit.Material original = block.getType();
+            if (!permanentBlocks) temporaryBlocks.schedule(state.worldIndex[actor], blockX, blockY, blockZ,
+                    (short) original.ordinal(), (short) org.bukkit.Material.COBWEB.ordinal(), (int) tick, 100);
+            block.setType(org.bukkit.Material.COBWEB, false);
+            terrain.markExternalBlockChange(block);
+            state.websUsed[actor]++;
+            state.hotbarSlot[actor] = (byte) cobwebSlot;
+            state.dirtyEquipmentMask[actor] |= 1;
+            state.flags[actor] |= CrowdState.ANIMATE_INTENT;
+            lastTrapTick[actor] = tick;
+        }
+    }
+
+    private void webPlayer(CrowdState state, int actor) {
+        if (state.websUsed[actor] >= Math.min(websPerLife, state.websCarried[actor])
+                || (state.flags[actor] & (CrowdState.ACTIVE | CrowdState.PVP | CrowdState.DEAD))
+                != (CrowdState.ACTIVE | CrowdState.PVP)) return;
+        int id = state.combatTargetPlayerId[actor];
+        for (Player player : Bukkit.getOnlinePlayers()) {
+            if (((CraftPlayer) player).getHandle().getId() != id
+                    || terrain.worldIndexFor(player.getWorld()) != state.worldIndex[actor]) continue;
+            double dx = player.getX() - state.x[actor], dz = player.getZ() - state.z[actor];
+            if (!UtilityPlacementRules.shouldWebPlayer(dx * dx + dz * dz, state.websUsed[actor], websPerLife, tick,
+                    lastWebbed.getOrDefault(id, -1_000L))) return;
+            org.bukkit.block.Block block = player.getLocation().getBlock();
+            if (!block.getType().isAir()) return;
+            if (!permanentBlocks) temporaryBlocks.schedule(state.worldIndex[actor], block.getX(), block.getY(), block.getZ(),
+                    (short) block.getType().ordinal(), (short) org.bukkit.Material.COBWEB.ordinal(), (int) tick, 100);
+            block.setType(org.bukkit.Material.COBWEB, false);
+            terrain.markExternalBlockChange(block);
+            state.websUsed[actor]++;
+            lastWebbed.put(id, tick);
+            state.flags[actor] |= CrowdState.ANIMATE_INTENT;
+            return;
+        }
+    }
+
+    private void placeWaterMlg(CrowdState state, int activeCount) {
+        for (int actor = 0; actor < activeCount; actor++) {
+            if ((state.flags[actor] & (CrowdState.ACTIVE | CrowdState.PVP | CrowdState.DEAD))
+                    != (CrowdState.ACTIVE | CrowdState.PVP) || state.vy[actor] >= -0.35f
+                    || waterMlgActive[actor]) continue;
+            int bucketSlot = -1;
+            for (int hotbar = 0; hotbar < CrowdState.HOTBAR_SIZE; hotbar++)
+                if (state.weaponKindByHotbar[actor * CrowdState.HOTBAR_SIZE + hotbar] == ItemKinds.BUCKET) {
+                    bucketSlot = hotbar; break;
+                }
+            if (bucketSlot < 0) continue;
+            org.bukkit.World world = terrain.worldAt(state.worldIndex[actor]);
+            if (world == null) continue;
+            int blockX = (int) Math.floor(state.x[actor]);
+            int blockZ = (int) Math.floor(state.z[actor]);
+            if (!world.isChunkLoaded(blockX >> 4, blockZ >> 4)) continue;
+            CollisionWorldCache collision = terrain.cacheAt(state.worldIndex[actor]);
+            if (collision == null) continue;
+            int solidY = collision.surfaceHeightAt(blockX, blockZ);
+            if (solidY == Integer.MIN_VALUE || !collision.isSolid(blockX, solidY, blockZ)) continue;
+            int blockY = UtilityPlacementRules.waterPlacementY(solidY);
+            double distanceAboveGround = state.y[actor] - blockY;
+            if (!UtilityPlacementRules.fallWouldHurt(state.fallDistance[actor], distanceAboveGround)) continue;
+            org.bukkit.block.Block block = world.getBlockAt(blockX, blockY, blockZ);
+            boolean air = block.getType().isAir();
+            if (!UtilityPlacementRules.shouldPlaceWater(true, state.vy[actor], true, air, true,
+                    distanceAboveGround)) continue;
+            if (!temporaryWater.trackSource(state.worldIndex[actor], actor, blockX, blockY, blockZ,
+                    (short) org.bukkit.Material.AIR.ordinal())) continue;
+            block.setType(org.bukkit.Material.WATER, UtilityPlacementRules.APPLY_FLUID_PHYSICS);
+            terrain.markExternalBlockChange(block);
+            waterMlgActive[actor] = true;
+            waterMlgScoopTick[actor] = -1L;
+            waterMlgPlacedTick[actor] = tick;
+            waterMlgPlacementY[actor] = blockY;
+            waterMlgSourceSlot[actor] = (byte) bucketSlot;
+            waterMlgEmptySlot[actor] = (byte) bucketSlot;
+            state.weaponKindByHotbar[actor * CrowdState.HOTBAR_SIZE + bucketSlot] = ItemKinds.EMPTY_BUCKET;
+            state.hotbarSlot[actor] = (byte) bucketSlot;
+            state.dirtyEquipmentMask[actor] |= 1;
+            state.flags[actor] |= CrowdState.ANIMATE_INTENT;
+        }
+    }
+
+    private void processWaterMlg(CrowdState state) {
+        for (int actor = 0; actor < spawner.activeCount(); actor++) {
+            if (!waterMlgActive[actor]) continue;
+            boolean actorUnavailable = (state.flags[actor] & CrowdState.ACTIVE) == 0
+                    || (state.flags[actor] & CrowdState.DEAD) != 0;
+            boolean landed = (state.flags[actor] & CrowdState.GROUNDED) != 0
+                    || (state.vy[actor] <= 0.0f && state.y[actor] <= waterMlgPlacementY[actor] + 0.2);
+            if (waterMlgScoopTick[actor] < 0L && landed) waterMlgScoopTick[actor] = tick + 12L;
+            if (waterMlgScoopTick[actor] < 0L && (actorUnavailable || tick - waterMlgPlacedTick[actor] >= 60L))
+                waterMlgScoopTick[actor] = tick;
+            if (waterMlgScoopTick[actor] < 0L || tick < waterMlgScoopTick[actor]) continue;
+            while (temporaryWater.pollActorCell(actor, temporaryWaterCell)) {
+                org.bukkit.World world = terrain.worldAt(temporaryWaterCell.worldIndex);
+                if (world == null) continue;
+                org.bukkit.block.Block block = world.getBlockAt(temporaryWaterCell.x,
+                        temporaryWaterCell.y, temporaryWaterCell.z);
+                if (block.getType() == org.bukkit.Material.WATER) {
+                    org.bukkit.Material[] materials = org.bukkit.Material.values();
+                    if (temporaryWaterCell.originalType >= 0
+                            && temporaryWaterCell.originalType < materials.length)
+                        block.setType(materials[temporaryWaterCell.originalType], false);
+                    else block.setType(org.bukkit.Material.AIR, false);
+                    terrain.markExternalBlockChange(block);
+                }
+            }
+            int emptyBucketSlot = waterMlgEmptySlot[actor];
+            if (emptyBucketSlot >= 0) {
+                state.weaponKindByHotbar[actor * CrowdState.HOTBAR_SIZE + emptyBucketSlot] = ItemKinds.BUCKET;
+                state.hotbarSlot[actor] = waterMlgSourceSlot[actor];
+                state.dirtyEquipmentMask[actor] |= 1;
+            }
+            waterMlgActive[actor] = false;
+            waterMlgScoopTick[actor] = -1L;
+            waterMlgEmptySlot[actor] = -1;
+        }
+    }
+
+    private void drainHits() {
+
+        NativeHitDeduplicator recycled = earlierFallbackHits;
+        earlierFallbackHits = fallbackHits;
+        fallbackHits = recycled;
+        fallbackHits.clear();
+        while (hits.poll(hit)) {
+            if (hit.diagnosticOnly) {
+                debugHit(hit.playerId, hit.targetEntityId, hit.npcSlot, hitReason(hit.reason));
+                continue;
+            }
+            if (nativeHits.contains(hit.playerId, hit.targetEntityId)) continue;
+            Player attacker = null;
+            for (Player player : Bukkit.getOnlinePlayers()) if (((CraftPlayer) player).getHandle().getId() == hit.playerId) { attacker = player; break; }
+            if (attacker == null) debugHit(hit.playerId, hit.targetEntityId, hit.npcSlot,
+                    "rejected: attacker unavailable");
+            else if (applyPlayerAttack(attacker, hit.targetEntityId, hit.npcSlot))
+                fallbackHits.record(hit.playerId, hit.targetEntityId);
+        }
+    }
+
+    private boolean applyPlayerAttack(Player attacker, int entityId, int slot) {
+        CrowdState state = arena.current();
+        int exactSlot = NativeNpcHitRouter.activeSlot(true, state, entityId, capacity);
+        if (exactSlot < 0 || exactSlot != slot) {
+            debugHit(((CraftPlayer) attacker).getHandle().getId(), entityId, slot,
+                    "rejected: stale entity ID or inactive slot");
+            return false;
+        }
+
+        if (!attacker.isOnline() || attacker.isDead() || attacker.getGameMode() == org.bukkit.GameMode.SPECTATOR
+                || terrain.worldIndexFor(attacker.getWorld()) != state.worldIndex[slot]) {
+            debugHit(((CraftPlayer) attacker).getHandle().getId(), entityId, slot,
+                    "rejected: attacker unavailable, ineligible, or in another world");
+            return false;
+        }
+        int viewer = viewerIndex(attacker, false);
+        if (viewer < 0 || viewerStates[viewer] == null || !viewerStates[viewer].isVisibleEntityId(entityId)) {
+            debugHit(((CraftPlayer) attacker).getHandle().getId(), entityId, slot,
+                    "rejected: NPC is not visible to attacker");
+            return false;
+        }
+        ServerPlayer handle = ((CraftPlayer) attacker).getHandle();
+        if (!melee.inReach(attacker, state, slot)) {
+            debugHit(handle.getId(), entityId, slot, "rejected: beyond hitbox reach");
+            return false;
+        }
+        int outcome = melee.attack(attacker, state, slot);
+        if (outcome > NpcDamage.REJECTED) state.provoke(slot, handle.getId());
+        flush(slot);
+        debugHit(handle.getId(), entityId, slot, "Hit NPC #" + entityId + " | outcome=" + outcome + " | hp="
+                + String.format(java.util.Locale.ROOT, "%.1f", state.health[slot]) + " | " + melee.lastSwing()
+                + " | velocity=" + String.format(java.util.Locale.ROOT, "%.3f", Math.hypot(
+                        state.knockbackVelocityX[slot], state.knockbackVelocityZ[slot])));
+
+        return true;
+    }
+
+    private void debugHit(int playerId, int entityId, int slot, String result) {
+        if (!hitDebug.enabled) return;
+        Player attacker = null;
+        for (Player player : Bukkit.getOnlinePlayers()) {
+            if (((CraftPlayer) player).getHandle().getId() == playerId) { attacker = player; break; }
+        }
+        String message = "NPC hit packet id=" + entityId + " slot=" + slot + " " + result;
+        plugin.getLogger().info(message + " (player=" + playerId + ")");
+        if (attacker != null) attacker.sendActionBar(net.kyori.adventure.text.Component.text(message));
+    }
+
+    private static String hitReason(byte reason) {
+        return switch (reason) {
+            case MpscHitQueue.REASON_UNKNOWN_ID -> "rejected: no arena slot matches packet ID";
+            case MpscHitQueue.REASON_NOT_VISIBLE -> "rejected: slot match is not visible to viewer";
+            case MpscHitQueue.REASON_QUEUE_FULL -> "rejected: main-thread hit queue is full";
+            default -> "queued for main-thread validation";
+        };
+    }
+
+    private void releaseExpiredNames(CrowdState state, int count) {
+        for (int slot = 0; slot < count; slot++) {
+            if ((state.flags[slot] & CrowdState.ACTIVE) == 0 && names.nameFor(slot) != null) names.release(slot);
+        }
+    }
+
+    private int slotForEntityId(int id) {
+        return NativeNpcHitRouter.activeSlot(true, arena.current(), id, capacity);
+    }
+
+    private final java.util.HashMap<UUID, long[]> resyncAt = new java.util.HashMap<>();
+
+    private void scheduleResync(Player player) { resyncAt.put(player.getUniqueId(), new long[] {tick + 2, tick + 50}); }
+
+    private boolean resyncDue(Player player) {
+        long[] due = resyncAt.get(player.getUniqueId());
+        if (due == null) return false;
+        boolean now = false;
+        for (int i = 0; i < due.length; i++) if (due[i] != Long.MAX_VALUE && tick >= due[i]) { due[i] = Long.MAX_VALUE; now = true; }
+        if (due[0] == Long.MAX_VALUE && due[1] == Long.MAX_VALUE) resyncAt.remove(player.getUniqueId());
+        return now;
+    }
+
+    private final class ViewerRefresh implements org.bukkit.event.Listener {
+        @org.bukkit.event.EventHandler(priority = org.bukkit.event.EventPriority.MONITOR)
+        public void onRespawn(org.bukkit.event.player.PlayerRespawnEvent event) { scheduleResync(event.getPlayer()); }
+
+        @org.bukkit.event.EventHandler(priority = org.bukkit.event.EventPriority.MONITOR)
+        public void onWorld(org.bukkit.event.player.PlayerChangedWorldEvent event) { scheduleResync(event.getPlayer()); }
+
+        @org.bukkit.event.EventHandler(priority = org.bukkit.event.EventPriority.MONITOR, ignoreCancelled = true)
+        public void onTeleport(org.bukkit.event.player.PlayerTeleportEvent event) {
+            Location to = event.getTo();
+            if (to == null) return;
+            if (event.getFrom().getWorld() != to.getWorld() || event.getFrom().distanceSquared(to) >= 40.0 * 40.0)
+                scheduleResync(event.getPlayer());
+        }
+    }
+
+    private void resetViewerState(int index) {
+        ViewerState state = viewerStates[index];
+        if (state == null) return;
+        state.publishEmpty();
+        java.util.Arrays.fill(state.lastSentTick, Long.MIN_VALUE);
+        java.util.Arrays.fill(state.lastHotbar, (byte) -1);
+        java.util.Arrays.fill(state.lastItemUse, (byte) -1);
+        java.util.Arrays.fill(state.lastPose, (byte) -1);
+        viewerTeamReady[index] = false;
+    }
+    private void ensureViewerState(int index) {
+        if (viewerStates[index] != null) return;
+        ViewerState state = new ViewerState(capacity);
+        state.setVisibleCap(visibleCap);
+        state.setBandwidthMultiplier(bandwidthMultiplier);
+        viewerStates[index] = state;
+        viewerSchedulers[index] = new ViewerScheduler(capacity);
+        sentX[index] = new double[capacity];
+        sentY[index] = new double[capacity];
+        sentZ[index] = new double[capacity];
+    }
+    private int viewerIndex(Player player, boolean create) { for (int i = 0; i < MAX_VIEWERS; i++) if (viewers[i] == player) return i; return -1; }
+    private static UUID profileId(int slot) { return new UUID(0x43524f57444e5043L, slot + 1L); }
+    private String npcName(int slot) { return names.nameFor(slot); }
+
+    private String skinTexture(int slot, LoadoutRegistry.Kit kit) {
+        if (actorProfile[slot] != null && !actorProfile[slot].skinTexture().isEmpty()) return actorProfile[slot].skinTexture();
+        return isNull(slot) ? nullSkin[0] : kit.skinTexture();
+    }
+
+    private String skinSignature(int slot, LoadoutRegistry.Kit kit) {
+        if (actorProfile[slot] != null && !actorProfile[slot].skinTexture().isEmpty()) return actorProfile[slot].skinSignature();
+        return isNull(slot) ? nullSkin[1] : kit.skinSignature();
+    }
+
+    private SkillTier.Mix configuredMix(String path, String fallback) {
+        String text = plugin.getConfig().getString(path, fallback);
+        if (text == null || text.isBlank()) return null;
+        try {
+            return SkillTier.Mix.parse(text);
+        } catch (IllegalArgumentException bad) {
+            plugin.getLogger().warning(path + ": " + bad.getMessage() + ". Using the default.");
+            return SkillTier.Mix.parse(fallback);
+        }
+    }
+
+    void setTiers(String text) {
+        if (text == null || text.isBlank()) {
+            tierMix = configuredMix("skill.tiers", DEFAULT_TIERS);
+            nullTierMix = configuredMix("skill.null-tiers", DEFAULT_NULL_TIERS);
+        } else {
+            tierMix = nullTierMix = SkillTier.Mix.parse(text);
+        }
+    }
+
+    String tierSummary() {
+        CrowdState state = arena.current();
+        int[] counts = new int[SkillTier.values().length];
+        for (int slot = 0; slot < spawner.activeCount(); slot++) {
+            if ((state.flags[slot] & (CrowdState.ACTIVE | CrowdState.DEAD)) != CrowdState.ACTIVE) continue;
+            SkillTier tier = SkillTier.of(state, slot);
+            if (tier != null) counts[tier.ordinal()]++;
+        }
+        StringBuilder out = new StringBuilder();
+        for (SkillTier tier : SkillTier.values())
+            if (counts[tier.ordinal()] > 0) out.append(tier).append(' ').append(counts[tier.ordinal()]).append("  ");
+        return out.isEmpty() ? "No rated NPCs alive." : out.toString().trim();
+    }
+
+    public boolean nullSoldiers() { return nullSoldiers; }
+
+    public void setNullSoldiers(boolean on) {
+        nullSoldiers = on;
+        names.setScrambled(on);
+    }
+
+    private static String[] readNullSkin() {
+        try (var in = NpcRuntime.class.getResourceAsStream("/null-skin.txt")) {
+            return new String(in.readAllBytes(), java.nio.charset.StandardCharsets.US_ASCII).split("\n");
+        } catch (java.io.IOException exception) {
+            throw new java.io.UncheckedIOException(exception);
+        }
+    }
+    private static int stateTeam(CrowdState state, int slot) {
+        return (state.flags[slot] & CrowdState.NEUTRAL) != 0 ? NpcTeamPackets.NEUTRAL_TEAM
+                : NpcTeamPackets.teamIndex(state.team[slot]);
+    }
+    private static byte angle(float degrees) { return (byte) Math.floor(degrees * 256.0 / 360.0); }
+    private static void send(Player player, Packet<?> packet) { ((CraftPlayer) player).getHandle().connection.send(packet); }
+
+    private final class PlayerDeathNames implements org.bukkit.event.Listener {
+        @org.bukkit.event.EventHandler(priority = org.bukkit.event.EventPriority.HIGH)
+        public void onDeath(org.bukkit.event.entity.PlayerDeathEvent event) {
+            if (attackingSlot < 0 || event.deathMessage() == null) return;
+            if (!deathMessages) {
+
+                event.deathMessage(null);
+                return;
+            }
+            String killer = npcName(attackingSlot);
+            event.deathMessage(DeathMessages.of(DamageKind.PLAYER_ATTACK, event.getEntity().displayName(),
+                    Component.text(killer == null ? "NPC" : killer), null, null, 0.0));
+        }
+    }
+}

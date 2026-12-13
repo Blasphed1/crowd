@@ -1,0 +1,78 @@
+# Kinds of fighter the director can spawn: /npctest profile spawn <name> [count]
+# or make out of those already standing near you: /npctest profile convert <name> [count]
+#
+# rank: soldier, commander, general or spoke. Higher ranks lead lower ones.
+# null-look: black skin, and a scrambled name unless one is given here.
+# name, kit, tiers and skin (texture + signature from Mojang) are all optional.
+# personas: three of the personalities in /npctest stats. A profile with them is the same person every time.
+#
+# NULL soldier looks come from the director's description. Commander letters come from fan wiki excerpts.
+# The generals and their names are this build's own.
+profiles-version: 5
+profiles:
+  null_soldier:
+    rank: soldier
+    kit: null_soldier
+    tiers: "ht3:15, lt2:30, ht2:30, lt1:20, ht1:5"
+  null_commander:
+    rank: commander
+    kit: null_commander
+    tiers: "lt2:2, ht2:4, lt1:3, ht1:1"
+  # Fights the way the creeper PvP guides do: cannons, TNT webs, jump pads and dunks.
+  creeper_commander:
+    rank: commander
+    kit: creeper_commander
+    tiers: "lt1:2, ht1:3, beyond:1"
+  null_mace:
+    rank: soldier
+    kit: null_mace
+    tiers: "lt2:2, ht2:2, lt1:1"
+  null_spear:
+    rank: soldier
+    kit: null_spear
+    tiers: "lt2:2, ht2:2, lt1:1"
+  commander_p:
+    rank: commander
+    name: Commander_P
+    kit: null_commander
+    tiers: "ht2:1"
+  commander_d:
+    rank: commander
+    name: Commander_D
+    kit: null_commander
+    tiers: "lt2:1"
+  general_ash:
+    rank: general
+    name: General_Ash
+    kit: general_ash
+    tiers: "ht1:1"
+    # Straight in: pearls, axe, never stops coming.
+    personas: [Berserker, Sprinter, Axe Fiend]
+  general_vant:
+    rank: general
+    name: General_Vant
+    kit: general_vant
+    tiers: "lt1:1"
+    # Waits and sets traps: bow, webs, carts.
+    personas: [Patient, Spacer, Veteran]
+  spoke:
+    rank: spoke
+    name: SpokeIsHere
+    kit: spoke
+    tiers: "beyond:1"
+    null-look: false
+  # The Wraiths: identical gear and no name you can use, bar the two survivors who lead them.
+  wraith:
+    rank: soldier
+    kit: wraith
+    tiers: "lt2:2, ht2:2, lt1:1"
+  nitenly:
+    rank: commander
+    name: Nitenly
+    kit: wraith
+    tiers: "lt1:1"
+  flbthp:
+    rank: commander
+    name: Flbthp
+    kit: wraith
+    tiers: "lt1:1"

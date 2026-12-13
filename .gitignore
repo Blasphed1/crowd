@@ -1,0 +1,15 @@
+# Gradle
+.gradle/
+build/
+!gradle/wrapper/gradle-wrapper.jar
+
+# IDEs & OS
+.idea/
+*.iml
+.vscode/
+.DS_Store
+__MACOSX/
+
+# Logs / Runtime
+*.log
+run/

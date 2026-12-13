@@ -1,0 +1,213 @@
+package dev.smp.crowdsim;
+
+public final class TerrainCollision {
+    private static final double HALF_WIDTH = 0.3;
+    private static final double HEIGHT = 1.8;
+    private static final double EPSILON = 1.0e-7;
+    private static final double STEP_HEIGHT = 1.0;
+    private static final double GRAVITY = 32.0;
+    private static final double JUMP_SPEED = 8.0;
+    private static final double CLIMB_SPEED = 6.0;
+    private static final double TERMINAL_SPEED = 40.0;
+
+    private TerrainCollision() {
+    }
+
+    public static void move(CollisionWorldCache world, CrowdState in, CrowdState out, int actor,
+                            float desiredVx, float desiredVz, float dt, boolean jumpRequested) {
+        move(world, in, out, actor, desiredVx, desiredVz, dt, jumpRequested, false);
+    }
+
+    public static void move(CollisionWorldCache world, CrowdState in, CrowdState out, int actor,
+                            float desiredVx, float desiredVz, float dt, boolean jumpRequested, boolean climb) {
+        double x = in.x[actor];
+        double y = in.y[actor];
+        double z = in.z[actor];
+        double frame = Double.isFinite(dt) ? Math.max(0.0, Math.min(0.1, dt)) : 0.0;
+
+        double verticalVelocity = in.vy[actor] * 20.0;
+        boolean inWater = world != null && (world.isFluid(floor(x), floor(y), floor(z))
+                || world.isFluid(floor(x), floor(y + 0.8), floor(z)));
+
+        double support = findSupport(world, x, y, z, y - 0.08, y + 0.02);
+        boolean grounded = support != Double.NEGATIVE_INFINITY && verticalVelocity <= 0.0;
+        boolean consumeJump = jumpRequested && grounded;
+        if (grounded) {
+            y = support;
+            verticalVelocity = 0.0;
+        }
+        if (jumpRequested && grounded && !collides(world, x, y + 0.01 + JUMP_SPEED * frame, z)) {
+            verticalVelocity = JUMP_SPEED;
+            grounded = false;
+        }
+        if (!grounded && inWater) {
+            verticalVelocity = Math.min(2.4, verticalVelocity + 5.0 * frame);
+        } else if (!grounded) {
+            verticalVelocity = Math.max(-TERMINAL_SPEED, verticalVelocity - GRAVITY * frame);
+        }
+
+        boolean blockedX = false;
+        double candidateX = x + desiredVx * frame;
+        if (world != null && collides(world, candidateX, y, z)) {
+            double steppedY = findStepHeight(world, candidateX, y, z);
+            if (steppedY != Double.NEGATIVE_INFINITY) {
+                x = candidateX;
+                y = steppedY;
+                grounded = true;
+                verticalVelocity = 0.0;
+            } else {
+                blockedX = true;
+            }
+        } else {
+            x = candidateX;
+        }
+
+        boolean blockedZ = false;
+        double candidateZ = z + desiredVz * frame;
+        if (world != null && collides(world, x, y, candidateZ)) {
+            double steppedY = findStepHeight(world, x, y, candidateZ);
+            if (steppedY != Double.NEGATIVE_INFINITY) {
+                z = candidateZ;
+                y = steppedY;
+                grounded = true;
+                verticalVelocity = 0.0;
+            } else {
+                blockedZ = true;
+            }
+        } else {
+            z = candidateZ;
+        }
+
+        if (climb && (blockedX || blockedZ)) {
+            verticalVelocity = CLIMB_SPEED;
+            grounded = false;
+        }
+
+        if (verticalVelocity > 0.0) {
+            double nextY = y + verticalVelocity * frame;
+            if (world != null && collides(world, x, nextY, z)) {
+                verticalVelocity = 0.0;
+            } else {
+                y = nextY;
+            }
+        } else if (verticalVelocity < 0.0) {
+            double nextY = y + verticalVelocity * frame;
+            double landing = findSupport(world, x, y, z, nextY - 0.02, y + 0.02);
+            if (landing != Double.NEGATIVE_INFINITY) {
+                y = landing;
+                verticalVelocity = 0.0;
+                grounded = true;
+            } else {
+                y = nextY;
+                grounded = false;
+            }
+        }
+
+        out.x[actor] = x;
+        out.y[actor] = y;
+        out.z[actor] = z;
+        out.vx[actor] = blockedX ? 0.0f : inWater ? desiredVx * 0.72f : desiredVx;
+        out.vy[actor] = (float) (verticalVelocity / 20.0);
+        out.vz[actor] = blockedZ ? 0.0f : inWater ? desiredVz * 0.72f : desiredVz;
+        if (grounded) {
+            out.flags[actor] |= CrowdState.GROUNDED;
+        } else {
+            out.flags[actor] &= ~CrowdState.GROUNDED;
+        }
+        if (consumeJump) {
+            out.flags[actor] &= ~CrowdState.JUMP_REQUESTED;
+        }
+    }
+
+    public static void fly(CollisionWorldCache world, CrowdState in, CrowdState out, int actor,
+                           double moveX, double moveZ, double moveY) {
+        double x = in.x[actor];
+        double y = in.y[actor];
+        double z = in.z[actor];
+        if (moveY > 0.0) {
+            if (!collides(world, x, y + moveY, z)) y += moveY;
+        }
+
+        int steps = Math.max(1, (int) Math.ceil(Math.max(Math.abs(moveX), Math.abs(moveZ)) / 0.5));
+        for (int step = 0; step < steps; step++) {
+            if (!collides(world, x + moveX / steps, y, z)) x += moveX / steps;
+            if (!collides(world, x, y, z + moveZ / steps)) z += moveZ / steps;
+        }
+        boolean grounded = false;
+        if (moveY <= 0.0) {
+            double support = findSupport(world, x, y, z, y + moveY - 0.001, y + 0.001);
+            if (support != Double.NEGATIVE_INFINITY) {
+                y = support;
+                grounded = true;
+            } else {
+                y += moveY;
+            }
+        }
+        out.x[actor] = x;
+        out.y[actor] = y;
+        out.z[actor] = z;
+        if (grounded) out.flags[actor] |= CrowdState.GROUNDED;
+        else out.flags[actor] &= ~CrowdState.GROUNDED;
+    }
+
+    private static double findStepHeight(CollisionWorldCache world, double x, double y, double z) {
+        double top = findSupport(world, x, y + STEP_HEIGHT, z, y + 0.01, y + STEP_HEIGHT + 0.01);
+        if (top == Double.NEGATIVE_INFINITY || top - y > STEP_HEIGHT + EPSILON
+                || collides(world, x, top, z)) {
+            return Double.NEGATIVE_INFINITY;
+        }
+        return top;
+    }
+
+    private static double findSupport(CollisionWorldCache world, double x, double upperY, double z,
+                                      double lowerTop, double upperTop) {
+        if (world == null) {
+            return Double.NEGATIVE_INFINITY;
+        }
+        int minX = floor(x - HALF_WIDTH + EPSILON);
+        int maxX = floor(x + HALF_WIDTH - EPSILON);
+        int minZ = floor(z - HALF_WIDTH + EPSILON);
+        int maxZ = floor(z + HALF_WIDTH - EPSILON);
+        int maxBlockY = floor(Math.min(upperY, upperTop) - 1.0 + EPSILON);
+        int minBlockY = floor(lowerTop - 1.0 - EPSILON);
+        double highest = Double.NEGATIVE_INFINITY;
+        for (int blockX = minX; blockX <= maxX; blockX++) {
+            for (int blockZ = minZ; blockZ <= maxZ; blockZ++) {
+                for (int blockY = maxBlockY; blockY >= minBlockY; blockY--) {
+                    double blockTop = blockY + 1.0;
+                    if (blockTop >= lowerTop - EPSILON && blockTop <= upperTop + EPSILON
+                            && world.isSolid(blockX, blockY, blockZ) && blockTop > highest) {
+                        highest = blockTop;
+                    }
+                }
+            }
+        }
+        return highest;
+    }
+
+    private static boolean collides(CollisionWorldCache world, double x, double y, double z) {
+        if (world == null) {
+            return false;
+        }
+        int minX = floor(x - HALF_WIDTH + EPSILON);
+        int maxX = floor(x + HALF_WIDTH - EPSILON);
+        int minY = floor(y + EPSILON);
+        int maxY = floor(y + HEIGHT - EPSILON);
+        int minZ = floor(z - HALF_WIDTH + EPSILON);
+        int maxZ = floor(z + HALF_WIDTH - EPSILON);
+        for (int blockX = minX; blockX <= maxX; blockX++) {
+            for (int blockY = minY; blockY <= maxY; blockY++) {
+                for (int blockZ = minZ; blockZ <= maxZ; blockZ++) {
+                    if (world.isSolid(blockX, blockY, blockZ)) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    private static int floor(double value) {
+        return (int) Math.floor(value);
+    }
+}

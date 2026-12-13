@@ -1,0 +1,547 @@
+# Item entries accept a material key or a mapping with amount, enchants, glint, and armor trim.
+# Fighters only ever use what their kit holds, once per item per life: pots, pearls, food, cobwebs,
+# arrows (with a bow), blocks to pillar with, and carts (rail + TNT minecart + flint and steel or a bow).
+# inventory: lists what is carried but never held. Potions need potion: strong_healing to heal.
+# Add a signed Mojang skin property under skin.texture and skin.signature to assign a custom skin.
+# Written by the plugin when it upgrades an older file; leave it be.
+kits-version: 7
+default-kit: soldier
+pvp:
+  team-a: team_a
+  team-b: team_b
+
+kits:
+  soldier:
+    armor:
+      helmet: iron_helmet
+      chestplate: iron_chestplate
+      leggings: iron_leggings
+      boots: iron_boots
+    offhand: shield
+    hotbar:
+      - {material: iron_sword, enchants: {sharpness: 2}}
+      - iron_axe
+      - bow
+      - golden_apple
+      - cobblestone
+      - ender_pearl
+      - {material: splash_potion, amount: 1}
+      - water_bucket
+    skin: {texture: '', signature: ''}
+    inventory:
+      - {material: arrow, amount: 16}
+      - {material: golden_apple, amount: 16}
+      - {material: ender_pearl, amount: 4}
+      - {material: cobblestone, amount: 64}
+      - {material: splash_potion, potion: strong_healing}
+      - {material: splash_potion, potion: strong_healing}
+      - {material: splash_potion, potion: strong_healing}
+      - {material: splash_potion, potion: strong_healing}
+      - {material: splash_potion, potion: strong_strength}
+      - {material: splash_potion, potion: strong_strength}
+      - {material: splash_potion, potion: strong_swiftness}
+      - {material: splash_potion, potion: strong_swiftness}
+      - {material: splash_potion, potion: fire_resistance}
+  archer:
+    armor:
+      helmet: chainmail_helmet
+      chestplate: leather_chestplate
+      leggings: chainmail_leggings
+      boots: leather_boots
+    offhand: shield
+    hotbar:
+      - stone_sword
+      - iron_axe
+      - {material: bow, enchants: {power: 3}}
+      - arrow
+      - golden_apple
+      - ender_pearl
+      - cobblestone
+      - cooked_beef
+    inventory:
+      - {material: arrow, amount: 64}
+      - {material: golden_apple, amount: 16}
+      - {material: ender_pearl, amount: 4}
+      - {material: cobblestone, amount: 64}
+      - {material: splash_potion, potion: strong_strength}
+      - {material: splash_potion, potion: strong_strength}
+      - {material: splash_potion, potion: strong_swiftness}
+      - {material: splash_potion, potion: strong_swiftness}
+      - {material: splash_potion, potion: fire_resistance}
+  royalty:
+    armor:
+      helmet: golden_helmet
+      chestplate: golden_chestplate
+      leggings: golden_leggings
+      boots: golden_boots
+    offhand: totem_of_undying
+    hotbar:
+      - {material: diamond_sword, glint: true}
+      - diamond_axe
+      - bow
+      - golden_apple
+      - ender_pearl
+      - firework_rocket
+      - potion
+      - shield
+      - emerald
+    inventory:
+      - {material: arrow, amount: 16}
+      - {material: golden_apple, amount: 16}
+      - {material: ender_pearl, amount: 4}
+      - {material: cobblestone, amount: 64}
+      - {material: splash_potion, potion: strong_strength}
+      - {material: splash_potion, potion: strong_strength}
+      - {material: splash_potion, potion: strong_swiftness}
+      - {material: splash_potion, potion: strong_swiftness}
+      - {material: splash_potion, potion: fire_resistance}
+  netherite_pvper:
+    armor:
+      helmet: {material: netherite_helmet, enchants: {protection: 4}, trim: {material: redstone, pattern: silence}}
+      chestplate: {material: netherite_chestplate, enchants: {protection: 4}}
+      leggings: {material: netherite_leggings, enchants: {protection: 4}}
+      boots: {material: netherite_boots, enchants: {protection: 4, feather_falling: 4}}
+    offhand: totem_of_undying
+    hotbar:
+      - {material: netherite_sword, enchants: {sharpness: 5, unbreaking: 3}}
+      - {material: netherite_axe, enchants: {sharpness: 5}}
+      - bow
+      - golden_apple
+      - cobblestone
+      - ender_pearl
+      - {material: splash_potion, amount: 1}
+    inventory:
+      - {material: arrow, amount: 16}
+      - {material: cobweb, amount: 8}
+      - {material: rail, amount: 8}
+      - tnt_minecart
+      - tnt_minecart
+      - flint_and_steel
+      - {material: golden_apple, amount: 16}
+      - {material: ender_pearl, amount: 4}
+      - {material: cobblestone, amount: 64}
+      - {material: splash_potion, potion: strong_healing}
+      - {material: splash_potion, potion: strong_healing}
+      - {material: splash_potion, potion: strong_healing}
+      - {material: splash_potion, potion: strong_healing}
+      - {material: splash_potion, potion: strong_healing}
+      - {material: splash_potion, potion: strong_healing}
+      - {material: splash_potion, potion: strong_healing}
+      - {material: splash_potion, potion: strong_healing}
+      - {material: splash_potion, potion: strong_strength}
+      - {material: splash_potion, potion: strong_strength}
+      - {material: splash_potion, potion: strong_swiftness}
+      - {material: splash_potion, potion: strong_swiftness}
+      - {material: splash_potion, potion: fire_resistance}
+  team_a:
+    armor:
+      helmet: {material: diamond_helmet, trim: {material: lapis, pattern: sentry}}
+      chestplate: diamond_chestplate
+      leggings: diamond_leggings
+      boots: diamond_boots
+    offhand: shield
+    hotbar:
+      - {material: diamond_sword, enchants: {sharpness: 3}}
+      - diamond_axe
+      - bow
+      - golden_apple
+      - cobblestone
+      - ender_pearl
+      - water_bucket
+      - totem_of_undying
+    inventory:
+      - {material: arrow, amount: 16}
+      - {material: golden_apple, amount: 16}
+      - {material: ender_pearl, amount: 4}
+      - {material: cobblestone, amount: 64}
+      - {material: splash_potion, potion: strong_healing}
+      - {material: splash_potion, potion: strong_healing}
+      - {material: splash_potion, potion: strong_healing}
+      - {material: splash_potion, potion: strong_healing}
+      - {material: splash_potion, potion: strong_strength}
+      - {material: splash_potion, potion: strong_strength}
+      - {material: splash_potion, potion: strong_swiftness}
+      - {material: splash_potion, potion: strong_swiftness}
+      - {material: splash_potion, potion: fire_resistance}
+  team_b:
+    armor:
+      helmet: {material: netherite_helmet, trim: {material: redstone, pattern: vex}}
+      chestplate: netherite_chestplate
+      leggings: netherite_leggings
+      boots: netherite_boots
+    offhand: totem_of_undying
+    hotbar:
+      - {material: netherite_sword, enchants: {sharpness: 3}}
+      - netherite_axe
+      - bow
+      - golden_apple
+      - cobblestone
+      - ender_pearl
+      - water_bucket
+      - shield
+    inventory:
+      - {material: arrow, amount: 16}
+      - {material: golden_apple, amount: 16}
+      - {material: ender_pearl, amount: 4}
+      - {material: cobblestone, amount: 64}
+      - {material: splash_potion, potion: strong_healing}
+      - {material: splash_potion, potion: strong_healing}
+      - {material: splash_potion, potion: strong_healing}
+      - {material: splash_potion, potion: strong_healing}
+      - {material: splash_potion, potion: strong_strength}
+      - {material: splash_potion, potion: strong_strength}
+      - {material: splash_potion, potion: strong_swiftness}
+      - {material: splash_potion, potion: strong_swiftness}
+      - {material: splash_potion, potion: fire_resistance}
+  null_soldier:
+    weight: 0
+    armor:
+      helmet: {material: netherite_helmet, enchants: {protection: 3}}
+      chestplate: {material: netherite_chestplate, enchants: {protection: 3}}
+      leggings: {material: netherite_leggings, enchants: {protection: 3}}
+      boots: {material: netherite_boots, enchants: {protection: 3, feather_falling: 4}}
+    offhand: totem_of_undying
+    hotbar:
+      - {material: netherite_sword, enchants: {sharpness: 3}}
+      - {material: netherite_axe, enchants: {sharpness: 3}}
+      - bow
+      - {material: golden_apple, amount: 64}
+      - {material: ender_pearl, amount: 4}
+    inventory:
+      - elytra
+      - {material: firework_rocket, amount: 64}
+      - {material: arrow, amount: 64}
+      - {material: cobblestone, amount: 64}
+      - {material: splash_potion, potion: strong_healing}
+      - {material: splash_potion, potion: strong_healing}
+      - {material: splash_potion, potion: strong_healing}
+      - {material: splash_potion, potion: strong_strength}
+      - {material: splash_potion, potion: strong_strength}
+      - {material: splash_potion, potion: strong_swiftness}
+      - {material: splash_potion, potion: strong_swiftness}
+      - {material: splash_potion, potion: fire_resistance}
+  null_commander:
+    weight: 0
+    armor:
+      helmet: {material: netherite_helmet, enchants: {protection: 3}}
+      chestplate: {material: netherite_chestplate, enchants: {protection: 3}}
+      leggings: {material: netherite_leggings, enchants: {protection: 3}}
+      boots: {material: netherite_boots, enchants: {protection: 3, feather_falling: 4}}
+    offhand: totem_of_undying
+    hotbar:
+      - {material: netherite_sword, enchants: {sharpness: 4}}
+      - {material: netherite_axe, enchants: {sharpness: 4}}
+      - bow
+      - {material: golden_apple, amount: 64}
+      - {material: ender_pearl, amount: 8}
+      - {material: cobweb, amount: 8}
+    inventory:
+      - elytra
+      - {material: firework_rocket, amount: 64}
+      - {material: arrow, amount: 64}
+      - {material: cobblestone, amount: 64}
+      - {material: splash_potion, potion: strong_healing}
+      - {material: splash_potion, potion: strong_healing}
+      - {material: splash_potion, potion: strong_healing}
+      - {material: splash_potion, potion: strong_healing}
+      - {material: splash_potion, potion: strong_healing}
+      - {material: splash_potion, potion: strong_healing}
+      - totem_of_undying
+      - totem_of_undying
+      - {material: splash_potion, potion: strong_strength}
+      - {material: splash_potion, potion: strong_strength}
+      - {material: splash_potion, potion: strong_swiftness}
+      - {material: splash_potion, potion: strong_swiftness}
+      - {material: splash_potion, potion: fire_resistance}
+  # Creeper PvP: a creeper and a TNT make a cannon, a jump pad or a web. No shield, as the guides say.
+  creeper_commander:
+    weight: 0
+    armor:
+      helmet: {material: netherite_helmet, enchants: {protection: 4}}
+      chestplate: {material: netherite_chestplate, enchants: {protection: 4}}
+      leggings: {material: netherite_leggings, enchants: {protection: 4}}
+      boots: {material: netherite_boots, enchants: {protection: 4, feather_falling: 4}}
+    offhand: totem_of_undying
+    hotbar:
+      - {material: netherite_sword, enchants: {sharpness: 4}}
+      - {material: creeper_spawn_egg, amount: 64}
+      - {material: tnt, amount: 64}
+      - {material: golden_apple, amount: 64}
+      - {material: ender_pearl, amount: 8}
+      - {material: cobweb, amount: 16}
+      - flint_and_steel
+    inventory:
+      - {material: cobblestone, amount: 64}
+      - {material: splash_potion, potion: strong_healing}
+      - {material: splash_potion, potion: strong_healing}
+      - {material: splash_potion, potion: strong_healing}
+      - {material: splash_potion, potion: strong_healing}
+      - {material: splash_potion, potion: strong_healing}
+      - {material: splash_potion, potion: strong_healing}
+      - totem_of_undying
+      - {material: splash_potion, potion: strong_strength}
+      - {material: splash_potion, potion: strong_swiftness}
+  null_general:
+    weight: 0
+    armor:
+      helmet: {material: netherite_helmet, enchants: {protection: 4}}
+      chestplate: {material: netherite_chestplate, enchants: {protection: 4}}
+      leggings: {material: netherite_leggings, enchants: {protection: 4}}
+      boots: {material: netherite_boots, enchants: {protection: 4, feather_falling: 4}}
+    offhand: totem_of_undying
+    hotbar:
+      - {material: netherite_sword, enchants: {sharpness: 5}}
+      - {material: netherite_axe, enchants: {sharpness: 5}}
+      - bow
+      - {material: golden_apple, amount: 64}
+      - {material: ender_pearl, amount: 16}
+      - {material: cobweb, amount: 16}
+      - {material: rail, amount: 16}
+      - flint_and_steel
+    inventory:
+      - {material: arrow, amount: 64}
+      - {material: cobblestone, amount: 64}
+      - tnt_minecart
+      - tnt_minecart
+      - tnt_minecart
+      - tnt_minecart
+      - {material: splash_potion, potion: strong_healing}
+      - {material: splash_potion, potion: strong_healing}
+      - {material: splash_potion, potion: strong_healing}
+      - {material: splash_potion, potion: strong_healing}
+      - {material: splash_potion, potion: strong_healing}
+      - {material: splash_potion, potion: strong_healing}
+      - {material: splash_potion, potion: strong_healing}
+      - {material: splash_potion, potion: strong_healing}
+      - {material: splash_potion, potion: strong_healing}
+      - {material: splash_potion, potion: strong_healing}
+      - totem_of_undying
+      - totem_of_undying
+      - totem_of_undying
+      - totem_of_undying
+      - totem_of_undying
+      - {material: splash_potion, potion: strong_strength}
+      - {material: splash_potion, potion: strong_strength}
+      - {material: splash_potion, potion: strong_swiftness}
+      - {material: splash_potion, potion: strong_swiftness}
+      - {material: splash_potion, potion: fire_resistance}
+  general_ash:
+    weight: 0
+    armor:
+      helmet: {material: netherite_helmet, enchants: {protection: 4}}
+      chestplate: {material: netherite_chestplate, enchants: {protection: 4}}
+      leggings: {material: netherite_leggings, enchants: {protection: 4}}
+      boots: {material: netherite_boots, enchants: {protection: 4, feather_falling: 4}}
+    offhand: totem_of_undying
+    hotbar:
+      - {material: netherite_sword, enchants: {sharpness: 5}}
+      - {material: netherite_axe, enchants: {sharpness: 5}}
+      - {material: golden_apple, amount: 64}
+      - {material: ender_pearl, amount: 16}
+      - {material: ender_pearl, amount: 16}
+      - {material: mace, enchants: {density: 3}}
+      - {material: wind_charge, amount: 64}
+    inventory:
+      - elytra
+      - {material: firework_rocket, amount: 64}
+      - {material: ender_pearl, amount: 16}
+      - {material: cobblestone, amount: 64}
+      - {material: splash_potion, potion: strong_healing}
+      - {material: splash_potion, potion: strong_healing}
+      - {material: splash_potion, potion: strong_healing}
+      - {material: splash_potion, potion: strong_healing}
+      - {material: splash_potion, potion: strong_healing}
+      - {material: splash_potion, potion: strong_healing}
+      - {material: splash_potion, potion: strong_healing}
+      - {material: splash_potion, potion: strong_healing}
+      - {material: splash_potion, potion: strong_healing}
+      - {material: splash_potion, potion: strong_healing}
+      - {material: splash_potion, potion: strong_healing}
+      - {material: splash_potion, potion: strong_healing}
+      - totem_of_undying
+      - totem_of_undying
+      - totem_of_undying
+      - totem_of_undying
+      - totem_of_undying
+      - {material: splash_potion, potion: strong_strength}
+      - {material: splash_potion, potion: strong_strength}
+      - {material: splash_potion, potion: strong_swiftness}
+      - {material: splash_potion, potion: strong_swiftness}
+      - {material: splash_potion, potion: fire_resistance}
+  general_vant:
+    weight: 0
+    armor:
+      helmet: {material: netherite_helmet, enchants: {protection: 4}}
+      chestplate: {material: netherite_chestplate, enchants: {protection: 4}}
+      leggings: {material: netherite_leggings, enchants: {protection: 4}}
+      boots: {material: netherite_boots, enchants: {protection: 4, feather_falling: 4}}
+    offhand: totem_of_undying
+    hotbar:
+      - {material: netherite_sword, enchants: {sharpness: 5}}
+      - {material: netherite_axe, enchants: {sharpness: 5}}
+      - {material: bow, enchants: {power: 5}}
+      - {material: golden_apple, amount: 64}
+      - {material: ender_pearl, amount: 16}
+      - {material: cobweb, amount: 64}
+      - {material: rail, amount: 64}
+      - flint_and_steel
+    inventory:
+      - elytra
+      - {material: firework_rocket, amount: 64}
+      - {material: arrow, amount: 64}
+      - {material: arrow, amount: 64}
+      - {material: cobblestone, amount: 64}
+      - tnt_minecart
+      - tnt_minecart
+      - tnt_minecart
+      - tnt_minecart
+      - {material: splash_potion, potion: strong_healing}
+      - {material: splash_potion, potion: strong_healing}
+      - {material: splash_potion, potion: strong_healing}
+      - {material: splash_potion, potion: strong_healing}
+      - {material: splash_potion, potion: strong_healing}
+      - {material: splash_potion, potion: strong_healing}
+      - {material: splash_potion, potion: strong_healing}
+      - {material: splash_potion, potion: strong_healing}
+      - totem_of_undying
+      - totem_of_undying
+      - totem_of_undying
+      - totem_of_undying
+      - {material: splash_potion, potion: strong_strength}
+      - {material: splash_potion, potion: strong_strength}
+      - {material: splash_potion, potion: strong_swiftness}
+      - {material: splash_potion, potion: strong_swiftness}
+      - {material: splash_potion, potion: fire_resistance}
+  null_mace:
+    weight: 0
+    armor:
+      helmet: {material: netherite_helmet, enchants: {protection: 4}}
+      chestplate: {material: netherite_chestplate, enchants: {protection: 4}}
+      leggings: {material: netherite_leggings, enchants: {protection: 4}}
+      boots: {material: netherite_boots, enchants: {protection: 4, feather_falling: 4}}
+    offhand: totem_of_undying
+    hotbar:
+      - {material: netherite_sword, enchants: {sharpness: 5}}
+      - {material: mace, enchants: {density: 3}}
+      - {material: wind_charge, amount: 64}
+      - {material: golden_apple, amount: 64}
+      - {material: ender_pearl, amount: 16}
+    inventory:
+      - totem_of_undying
+      - totem_of_undying
+      - totem_of_undying
+      - {material: splash_potion, potion: strong_strength}
+      - {material: splash_potion, potion: strong_strength}
+      - {material: splash_potion, potion: strong_swiftness}
+      - {material: splash_potion, potion: strong_swiftness}
+      - {material: splash_potion, potion: fire_resistance}
+  null_spear:
+    weight: 0
+    armor:
+      helmet: {material: netherite_helmet, enchants: {protection: 4}}
+      chestplate: {material: netherite_chestplate, enchants: {protection: 4}}
+      leggings: {material: netherite_leggings, enchants: {protection: 4}}
+      boots: {material: netherite_boots, enchants: {protection: 4, feather_falling: 4}}
+    offhand: totem_of_undying
+    hotbar:
+      - {material: netherite_sword, enchants: {sharpness: 5}}
+      - {material: netherite_spear, enchants: {sharpness: 5}}
+      - {material: golden_apple, amount: 64}
+      - {material: ender_pearl, amount: 16}
+    inventory:
+      - totem_of_undying
+      - totem_of_undying
+      - totem_of_undying
+      - {material: splash_potion, potion: strong_strength}
+      - {material: splash_potion, potion: strong_strength}
+      - {material: splash_potion, potion: strong_swiftness}
+      - {material: splash_potion, potion: strong_swiftness}
+      - {material: splash_potion, potion: fire_resistance}
+  spoke:
+    weight: 0
+    armor:
+      helmet: {material: netherite_helmet, enchants: {protection: 4}}
+      chestplate: {material: netherite_chestplate, enchants: {protection: 4}}
+      leggings: {material: netherite_leggings, enchants: {protection: 4}}
+      boots: {material: netherite_boots, enchants: {protection: 4, feather_falling: 4}}
+    offhand: totem_of_undying
+    hotbar:
+      - {material: netherite_sword, enchants: {sharpness: 5}}
+      - {material: netherite_axe, enchants: {sharpness: 5}}
+      - bow
+      - {material: golden_apple, amount: 64}
+      - {material: ender_pearl, amount: 16}
+      - {material: cobweb, amount: 64}
+      - {material: rail, amount: 64}
+      - flint_and_steel
+    inventory:
+      - elytra
+      - {material: firework_rocket, amount: 64}
+      - {material: arrow, amount: 64}
+      - {material: cobblestone, amount: 64}
+      - tnt_minecart
+      - tnt_minecart
+      - tnt_minecart
+      - tnt_minecart
+      - {material: splash_potion, potion: strong_healing}
+      - {material: splash_potion, potion: strong_healing}
+      - {material: splash_potion, potion: strong_healing}
+      - {material: splash_potion, potion: strong_healing}
+      - {material: splash_potion, potion: strong_healing}
+      - {material: splash_potion, potion: strong_healing}
+      - {material: splash_potion, potion: strong_healing}
+      - {material: splash_potion, potion: strong_healing}
+      - totem_of_undying
+      - totem_of_undying
+      - totem_of_undying
+      - totem_of_undying
+      - totem_of_undying
+      - totem_of_undying
+      - {material: splash_potion, potion: strong_strength}
+      - {material: splash_potion, potion: strong_strength}
+      - {material: splash_potion, potion: strong_swiftness}
+      - {material: splash_potion, potion: strong_swiftness}
+      - {material: splash_potion, potion: fire_resistance}
+  # Hit-and-run: up on a rocket, down with the mace. Edit freely, in game with /npctest kit.
+  wraith:
+    weight: 0
+    armor:
+      helmet: {material: netherite_helmet, enchants: {protection: 4}, trim: {material: emerald, pattern: rib}}
+      chestplate: {material: netherite_chestplate, enchants: {protection: 4}, trim: {material: emerald, pattern: rib}}
+      leggings: {material: netherite_leggings, enchants: {protection: 4}, trim: {material: emerald, pattern: rib}}
+      boots: {material: netherite_boots, enchants: {protection: 4, feather_falling: 4}, trim: {material: emerald, pattern: rib}}
+    offhand: totem_of_undying
+    hotbar:
+      - {material: mace, enchants: {density: 5}}
+      - {material: netherite_sword, enchants: {sharpness: 5}}
+      - {material: golden_apple, amount: 64}
+      - {material: ender_pearl, amount: 16}
+      - {material: rail, amount: 16}
+      - flint_and_steel
+    inventory:
+      - elytra
+      - {material: firework_rocket, amount: 64}
+      - {material: ender_pearl, amount: 16}
+      - {material: cobblestone, amount: 64}
+      - tnt_minecart
+      - tnt_minecart
+      - tnt_minecart
+      - tnt_minecart
+      - totem_of_undying
+      - totem_of_undying
+      - totem_of_undying
+      - totem_of_undying
+      - totem_of_undying
+      - {material: splash_potion, potion: strong_healing}
+      - {material: splash_potion, potion: strong_healing}
+      - {material: splash_potion, potion: strong_healing}
+      - {material: splash_potion, potion: strong_healing}
+      - {material: splash_potion, potion: strong_healing}
+      - {material: splash_potion, potion: strong_healing}
+      - {material: splash_potion, potion: strong_healing}
+      - {material: splash_potion, potion: strong_healing}
+      - {material: splash_potion, potion: strong_strength}
+      - {material: splash_potion, potion: strong_strength}
+      - {material: splash_potion, potion: strong_swiftness}
+      - {material: splash_potion, potion: strong_swiftness}
+      - {material: splash_potion, potion: fire_resistance}

@@ -1,0 +1,128 @@
+# Optional signed textures property applied to virtual NPC profiles.
+# Supply values obtained from a legitimate player profile.
+# Most NPCs the server will hold, up to 1000000. Memory is reserved at startup, about 1.8 KB each,
+# and the cap shrinks on its own if that would take more than half the heap.
+npc-cap: 1000000
+# What each player's game has to draw, which is what sets their frame rate. Lower is faster.
+performance:
+  # Most NPCs a player is sent at once, nearest first.
+  max-visible: 150
+  # NPCs farther than this are not sent at all.
+  view-distance: 64
+  # Name tags are hidden while a player can see more than this many NPCs. 0 = never hide.
+  nametag-limit: 40
+  # The enchantment shimmer on NPC armour and weapons.
+  enchant-glint: false
+# How good NPCs are, as weighted tiers: lt5 ht5 lt4 ht4 lt3 ht3 lt2 ht2 lt1 ht1 beyond.
+# Also /npctest tier ht3 (or a mix, or "default") for new spawns; /npctest tier counts the living.
+# Leave a line blank ("") for unrated NPCs.
+skill:
+  tiers: "lt5:5, ht5:10, lt4:20, ht4:25, lt3:20, ht3:12, lt2:5, ht2:2, lt1:0.8, ht1:0.2"
+  null-tiers: "ht4:20, lt3:30, ht3:30, lt2:15, ht2:4, lt1:1"
+# A moving NPC is sent its exact position this often (ticks), so what you see cannot drift from where it is. 0 = off.
+viewer:
+  resync-ticks: 20
+lod:
+  # Actors farther from players and active combat than this distance update at deterministic 4 Hz.
+  full-rate-radius: 48.0
+# NULL soldiers: all-black skins and scrambled names. Also /npctest null on|off and the director menu.
+null-soldiers: false
+skin-texture: ""
+skin-signature: ""
+# The summoning rod (/npctest rod <profile> <squad>).
+summoning:
+  range: 80
+  cooldown-ticks: 40
+  # Starting stock per profile, e.g. null_soldier: 500. What is left is kept in summoning.yml.
+  reserve: {}
+# Orbital cannons (/npctest cannon wither|mob). Gameplay and destructive blasts break blocks (cinematic never does);
+# destructive also clears water, lava and obsidian.
+cannon:
+  # false = gameplay blasts hurt but leave the terrain alone.
+  terrain-damage: true
+  height: 70
+  warning-ticks: 30
+  spacing: 3.0
+  power: 4.0
+# Spoke calls down the wither cannon on whoever they are fighting (not while only watching).
+spoke:
+  cannon: true
+  cannon-shots: 25
+  cannon-cooldown-ticks: 600
+  # No strike closer than this (it would catch Spoke and the guards) or further than the other.
+  cannon-min-range: 20
+  cannon-max-range: 120
+# The event: /npctest ring <profile> <count> [radius] [x z] puts a wave in a circle round this point.
+# Run it again for each bigger wave (50, 75, 100, 150...). OMEGA's centre is the Citadel at 0, 0.
+event:
+  center-x: 0.0
+  center-z: 0.0
+  ring-radius: 180.0
+# /leaderboard counts NPCs killed by each player. The tab list shows each player's count beside their name.
+leaderboard:
+  tab: true
+combat:
+  mortal: true
+  # A fighter held up by terrain with its target on the far side digs through it (feet block, then head) instead of waiting.
+  dig: true
+  # With several players about, a fighter weighs height, how hurt each is and how many fighters are already on each, not just
+  # which is nearest. false = always the nearest.
+  smart-targeting: true
+  # Ticks a soft block takes to dig; harder ones scale with hardness (obsidian is slow). Bedrock is never dug.
+  dig-ticks: 6
+  # Seconds before a dug block comes back. 0 = tunnels stay.
+  dig-restore-seconds: 0
+  # Hostile mobs with no target of their own go after nearby NPCs.
+  mobs-attack: true
+  # Dead NPCs drop their kit and anything they picked up. The keep_inventory gamerule also stops drops.
+  drop-items: true
+  # How many NPCs will go for the same player unprovoked, so several players share the attention. 0 = no limit.
+  max-attackers-per-player: 3
+  # Every PvP NPC within 256 blocks goes for the nearest player who can be attacked, and none fight each other.
+  swarm-lone-player: true
+  # Eating, shields and sneaking do not slow a PvP NPC. At a wall it builds up with blocks from its kit.
+  no-slowdown: true
+  # Let them scale sheer walls like spiders instead.
+  climb-walls: false
+  # Against players, NPCs head them off, surround them, crit and block whoever is aimed at (shield kits only).
+  smart-fighting: true
+  # Ender pearls each NPC throws to catch a player 14 to 48 blocks away, per life. 0 turns it off.
+  pearls: 3
+  # Cobwebs each NPC can put under a close player, per life; they vanish after 5 seconds. 0 turns it off.
+  webs: 2
+  # Bow shots each NPC has per life, at players 8 to 30 blocks away. 0 turns it off.
+  arrows: 4
+  # TNT minecart attacks each NPC can make on a player within 10 blocks, per life. 0 turns it off.
+  carts: 2
+  # Goes of creeper PvP (cannon, web, jump pad, dunk) per life for a kit carrying creeper eggs and TNT. 0 turns it off.
+  creeper-moves: 6
+  # Blast strength (vanilla TNT minecart at rest is 4), and whether it breaks blocks.
+  cart-power: 4.0
+  cart-terrain-damage: true
+  # Pillars and cobwebs they place stay where they are.
+  permanent-blocks: true
+  # Wraiths (anyone with elytra, rockets and a mace) go for players on elytra with a mace first;
+  # with none in sight they go for the nearest player as usual.
+  wraiths-hunt-ely-macers: true
+  # Breach levels (0-5) on their maces: each takes 15% off the armor a hit meets, as in vanilla.
+  mace-breach: 4
+  # End crystals on obsidian, for NPCs whose kit carries both.
+  crystal-power: 6.0
+  crystal-block-damage: false
+  # A cart, crystal, TNT or creeper set off by one of the NULL hurts the others of them too. false spares them.
+  null-blasts-hurt-null: true
+  # Chasers coming from far off take lanes across an arc instead of queueing in a column.
+  chase-spread: true
+  # Killing one of the NULL brings those nearby after the killer.
+  null-vendetta: true
+  # NULL soldiers and commanders who stand guard round each Spoke and deal with whoever comes near. 0 = none.
+  null-spoke-guards: 6
+  # Healing splash potions each PvP NPC throws at itself when hurt, per life. 0 turns it off.
+  pots: 8
+  # Broadcast a vanilla-style death message for every NPC death.
+  # Replaces the old killfeed key, which is ignored.
+  death-messages: true
+  # -1 despawns after the death animation; 0 respawns after the animation.
+  respawn-delay-ticks: -1
+ambient-chat:
+  enabled: false

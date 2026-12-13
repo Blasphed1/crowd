@@ -1,0 +1,7 @@
+# The NULL arrive, close a ring around you and Spoke steps in. "order free" and "spoke free" end it.
+steps:
+  - "0 clear"
+  - "0.5 ally on"
+  - "1 fly null_soldier 24"
+  - "1.5 fly spoke"
+  - "8 spoke duel @me"

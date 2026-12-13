@@ -1,0 +1,11 @@
+# A mixed army comes in, falls in behind you, then kneels. Look at open ground when you run it.
+steps:
+  - "0 clear"
+  - "0.5 ally on"
+  - "1 fly null_soldier 30"
+  - "1.5 fly null_commander 4"
+  - "2 fly general_ash"
+  - "2 fly general_vant"
+  - "2.5 fly spoke"
+  - "8 order form"
+  - "20 order kneel @me"

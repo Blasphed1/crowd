@@ -1,0 +1,5 @@
+name: PurpurCrowdSim
+version: 0.1.0
+main: dev.smp.crowdsim.CrowdSimulationPlugin
+api-version: '26.2'
+description: Scripted crowd simulation primitives for Purpur 26.2
