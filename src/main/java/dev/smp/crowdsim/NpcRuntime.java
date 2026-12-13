@@ -481,7 +481,7 @@ public final class NpcRuntime {
         org.bukkit.World world = terrain.worldAt(state.worldIndex[slot]);
         if (world == null) return;
         int x = state.digX[slot], y = state.digY[slot], z = state.digZ[slot];
-        if (!world.isChunkLoaded(x >> 4, z >> 4)) return;
+        if (!hasVanillaReachAndLos(state.x[slot], state.y[slot] + 1.62, state.z[slot], world, x, y, z, VANILLA_PLACE_REACH)) return;
         org.bukkit.block.Block block = world.getBlockAt(x, y, z);
         org.bukkit.Material type = block.getType();
         if (type.isAir()) return;
@@ -511,7 +511,7 @@ public final class NpcRuntime {
         if (world == null) return;
         int x = (int) Math.floor(state.pillarX[slot]), y = (int) Math.floor(state.pillarY[slot]),
                 z = (int) Math.floor(state.pillarZ[slot]);
-        if (!world.isChunkLoaded(x >> 4, z >> 4)) return;
+        if (!canPlaceBlockAt(state, slot, world, x, y, z, true)) return;
         org.bukkit.block.Block block = world.getBlockAt(x, y, z);
         if (!block.getType().isAir() || someoneIn(state, slot, world, x, y, z)) return;
         if (!permanentBlocks) temporaryBlocks.schedule(state.worldIndex[slot], x, y, z, (short) block.getType().ordinal(),
@@ -584,7 +584,7 @@ public final class NpcRuntime {
         if (world == null) return;
         int x = (int) Math.floor(state.cartX[slot]), y = (int) Math.floor(state.cartY[slot]),
                 z = (int) Math.floor(state.cartZ[slot]);
-        if (!world.isChunkLoaded(x >> 4, z >> 4)) return;
+        if (!canPlaceBlockAt(state, slot, world, x, y, z, true)) return;
         org.bukkit.block.Block block = world.getBlockAt(x, y, z);
         if (!block.getType().isAir() || !block.getRelative(0, -1, 0).getType().isSolid()) return;
         temporaryBlocks.schedule(state.worldIndex[slot], x, y, z, (short) block.getType().ordinal(),
@@ -839,16 +839,21 @@ public final class NpcRuntime {
         if (world == null) return;
         int x = (int) Math.floor(state.creeperX[slot]), y = (int) Math.floor(state.creeperY[slot]), z = (int) Math.floor(state.creeperZ[slot]);
         if (!world.isChunkLoaded(x >> 4, z >> 4)) return;
+        boolean placed = false;
         for (int dy = 0; dy <= 1; dy++) {
+            if (!canPlaceBlockAt(state, slot, world, x, y + dy, z, true)) continue;
             org.bukkit.block.Block block = world.getBlockAt(x, y + dy, z);
             if (!block.getType().isAir()) continue;
             temporaryBlocks.schedule(state.worldIndex[slot], x, y + dy, z, (short) block.getType().ordinal(),
                     (short) org.bukkit.Material.COBWEB.ordinal(), (int) tick, 80);
             block.setType(org.bukkit.Material.COBWEB, false);
             terrain.markExternalBlockChange(block);
+            placed = true;
         }
-        int id = state.entityId[slot];
-        forViewersOf(state, slot, viewer -> send(viewer, packets.swing(id)));
+        if (placed) {
+            int id = state.entityId[slot];
+            forViewersOf(state, slot, viewer -> send(viewer, packets.swing(id)));
+        }
     }
 
     private void web(CrowdState state, CreeperMove go, org.bukkit.World world, long age,
@@ -857,7 +862,7 @@ public final class NpcRuntime {
         int by = (int) Math.floor(go.fromY);
         if (age == 0) {
             org.bukkit.block.Block block = world.getBlockAt((int) Math.floor(wx), by, (int) Math.floor(wz));
-            if (world.isChunkLoaded(block.getX() >> 4, block.getZ() >> 4) && block.getType().isAir()) {
+            if (canPlaceBlockAt(state, go.slot, world, block.getX(), by, block.getZ(), true) && block.getType().isAir()) {
                 temporaryBlocks.schedule(go.worldIndex, block.getX(), by, block.getZ(), (short) block.getType().ordinal(),
                         (short) org.bukkit.Material.COBWEB.ordinal(), (int) tick, 50);
                 block.setType(org.bukkit.Material.COBWEB, false);
@@ -929,7 +934,7 @@ public final class NpcRuntime {
         crystal.z = state.crystalZ[slot];
         crystal.start = tick;
         int x = (int) Math.floor(crystal.x), y = (int) Math.floor(crystal.y), z = (int) Math.floor(crystal.z);
-        if (!world.isChunkLoaded(x >> 4, z >> 4)) return;
+        if (!canPlaceBlockAt(state, slot, world, x, y, z, true)) return;
         org.bukkit.block.Block block = world.getBlockAt(x, y, z);
         if (!block.getType().isAir()) return;
         temporaryBlocks.schedule(crystal.worldIndex, x, y, z, (short) block.getType().ordinal(),
@@ -2768,7 +2773,79 @@ public final class NpcRuntime {
         for (int i = 0; i < state.animateCount; i++) send(viewer, packets.swing(state.animatedActorId(i)));
     }
 
-    private static final double MELEE_LIMIT = 6.5;
+    private static final double VANILLA_ATTACK_REACH = 3.0;
+    private static final double VANILLA_PLACE_REACH = 4.5;
+    private static final int[][] CARDINAL_FACES = {
+            {1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}
+    };
+
+    private static boolean hasAdjacentSupport(org.bukkit.World world, int x, int y, int z) {
+        for (int[] f : CARDINAL_FACES) {
+            int ny = y + f[1];
+            if (ny < world.getMinHeight() || ny >= world.getMaxHeight()) continue;
+            org.bukkit.block.Block neighbor = world.getBlockAt(x + f[0], ny, z + f[2]);
+            org.bukkit.Material type = neighbor.getType();
+            if (!type.isAir() && !neighbor.isLiquid() && type != org.bukkit.Material.COBWEB && !neighbor.isPassable()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean hasVanillaReachAndLos(double eyeX, double eyeY, double eyeZ,
+                                                 org.bukkit.World world, int bx, int by, int bz, double reach) {
+        if (!world.isChunkLoaded(bx >> 4, bz >> 4) || by < world.getMinHeight() || by >= world.getMaxHeight()) {
+            return false;
+        }
+        double cx = Math.max(bx, Math.min(eyeX, bx + 1.0));
+        double cy = Math.max(by, Math.min(eyeY, by + 1.0));
+        double cz = Math.max(bz, Math.min(eyeZ, bz + 1.0));
+        double dx = eyeX - cx, dy = eyeY - cy, dz = eyeZ - cz;
+        if (dx * dx + dy * dy + dz * dz > reach * reach) return false;
+
+        double tx = bx + 0.5, ty = by + 0.5, tz = bz + 0.5;
+        double rdx = tx - eyeX, rdy = ty - eyeY, rdz = tz - eyeZ;
+        double dist = Math.sqrt(rdx * rdx + rdy * rdy + rdz * rdz);
+        if (dist < 1.0e-4) return true;
+        org.bukkit.util.RayTraceResult hit = world.rayTraceBlocks(
+                new Location(world, eyeX, eyeY, eyeZ),
+                new org.bukkit.util.Vector(rdx / dist, rdy / dist, rdz / dist),
+                dist, org.bukkit.FluidCollisionMode.NEVER, true);
+        if (hit == null || hit.getHitBlock() == null) return true;
+        org.bukkit.block.Block hitBlock = hit.getHitBlock();
+        if (hitBlock.getX() == bx && hitBlock.getY() == by && hitBlock.getZ() == bz) return true;
+        if (hit.getHitBlockFace() != null) {
+            org.bukkit.block.Block against = hitBlock.getRelative(hit.getHitBlockFace());
+            return against.getX() == bx && against.getY() == by && against.getZ() == bz;
+        }
+        return false;
+    }
+
+    private boolean canPlaceBlockAt(CrowdState state, int slot, org.bukkit.World world,
+                                    int bx, int by, int bz, boolean requireSupport) {
+        double eyeX = state.x[slot], eyeY = state.y[slot] + 1.62, eyeZ = state.z[slot];
+        if (!hasVanillaReachAndLos(eyeX, eyeY, eyeZ, world, bx, by, bz, VANILLA_PLACE_REACH)) return false;
+        return !requireSupport || hasAdjacentSupport(world, bx, by, bz);
+    }
+
+    private static boolean hasClearRay(org.bukkit.World world, double sx, double sy, double sz,
+                                       double tx, double ty, double tz) {
+        double dx = tx - sx, dy = ty - sy, dz = tz - sz;
+        double dist = Math.sqrt(dx * dx + dy * dy + dz * dz);
+        if (dist < 1.0e-4) return true;
+        return world.rayTraceBlocks(
+                new Location(world, sx, sy, sz),
+                new org.bukkit.util.Vector(dx / dist, dy / dist, dz / dist),
+                dist, org.bukkit.FluidCollisionMode.NEVER, true) == null;
+    }
+
+    private static boolean hasAttackLineOfSight(org.bukkit.World world, double eyeX, double eyeY, double eyeZ,
+                                                ServerPlayer target) {
+        double tx = target.getX(), tz = target.getZ();
+        double targetFeet = target.getY();
+        return hasClearRay(world, eyeX, eyeY, eyeZ, tx, targetFeet + 0.9, tz)
+                || hasClearRay(world, eyeX, eyeY, eyeZ, tx, targetFeet + target.getEyeHeight(), tz);
+    }
 
     private void applyAttackIntents(CrowdState state) {
         for (int i = 0; i < spawner.activeCount(); i++) {
@@ -2779,9 +2856,10 @@ public final class NpcRuntime {
                 if (target.getId() != playerId || terrain.worldIndexFor(player.getWorld()) != state.worldIndex[i]
                         || !PlayerTargeting.isTargetable(player.getGameMode(), player.isOnline(), player.isDead(),
                         player.isInvulnerable(), player.getHealth())) continue;
-                if (Math.abs(target.getY() - state.y[i]) > 2.5) continue;
-
-                if (Math.hypot(target.getX() - state.x[i], target.getZ() - state.z[i]) > MELEE_LIMIT) continue;
+                double eyeX = state.x[i], eyeY = state.y[i] + 1.62, eyeZ = state.z[i];
+                if (!CombatHitRules.withinReach(eyeX, eyeY, eyeZ, target.getX(), target.getY(), target.getZ(),
+                        VANILLA_ATTACK_REACH)) continue;
+                if (!hasAttackLineOfSight(player.getWorld(), eyeX, eyeY, eyeZ, target)) continue;
                 if (target.level() instanceof ServerLevel level) {
                     int hotbar = state.hotbarSlot[i] & 0xff;
                     int weaponIndex = i * CrowdState.HOTBAR_SIZE + hotbar;
@@ -2950,7 +3028,7 @@ public final class NpcRuntime {
 
             if (!hasCobweb || !targetClose || tick - lastTrapTick[actor] < 80
                     || state.websUsed[actor] >= state.websCarried[actor]
-                    || !world.isChunkLoaded(blockX >> 4, blockZ >> 4)) continue;
+                    || !canPlaceBlockAt(state, actor, world, blockX, blockY, blockZ, true)) continue;
             org.bukkit.block.Block block = world.getBlockAt(blockX, blockY, blockZ);
             boolean air = block.getType().isAir();
             if (!UtilityPlacementRules.shouldPlaceCobweb(
@@ -2983,6 +3061,7 @@ public final class NpcRuntime {
                     lastWebbed.getOrDefault(id, -1_000L))) return;
             org.bukkit.block.Block block = player.getLocation().getBlock();
             if (!block.getType().isAir()) return;
+            if (!canPlaceBlockAt(state, actor, player.getWorld(), block.getX(), block.getY(), block.getZ(), true)) return;
             if (!permanentBlocks) temporaryBlocks.schedule(state.worldIndex[actor], block.getX(), block.getY(), block.getZ(),
                     (short) block.getType().ordinal(), (short) org.bukkit.Material.COBWEB.ordinal(), (int) tick, 100);
             block.setType(org.bukkit.Material.COBWEB, false);
@@ -3017,6 +3096,7 @@ public final class NpcRuntime {
             int blockY = UtilityPlacementRules.waterPlacementY(solidY);
             double distanceAboveGround = state.y[actor] - blockY;
             if (!UtilityPlacementRules.fallWouldHurt(state.fallDistance[actor], distanceAboveGround)) continue;
+            if (!canPlaceBlockAt(state, actor, world, blockX, blockY, blockZ, true)) continue;
             org.bukkit.block.Block block = world.getBlockAt(blockX, blockY, blockZ);
             boolean air = block.getType().isAir();
             if (!UtilityPlacementRules.shouldPlaceWater(true, state.vy[actor], true, air, true,

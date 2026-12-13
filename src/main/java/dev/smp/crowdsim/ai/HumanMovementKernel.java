@@ -30,8 +30,8 @@ public final class HumanMovementKernel {
     private static final int MEAL_PAUSE_TICKS = 100;
     private static final int PEARL_FLOOR_SEARCH = 3;
     private static final double STARE_REACH = 48.0;
-    private static final double SPEAR_REACH = 4.4, SPEAR_CROWDED = 2.5;
-    private static final double CRYSTAL_FROM = 2.0, CRYSTAL_TO = 5.0;
+    private static final double SPEAR_REACH = 3.0, SPEAR_CROWDED = 2.5;
+    private static final double CRYSTAL_FROM = 2.0, CRYSTAL_TO = 4.5;
     private static final int CRYSTAL_PAUSE_TICKS = 40;
     private static final double WIND_FROM = 3.5, WIND_TO = 9.0;
     private static final float WIND_LAUNCH = 0.95f, SMASH_FROM = 1.5f;
@@ -86,7 +86,7 @@ public final class HumanMovementKernel {
     private static final float PEARL_MIN_HEALTH = 8.0f;
 
     private static final int PEARL_STAGGER = 20;
-    private static final double CART_TO = 10.0;
+    private static final double CART_TO = 4.5;
 
     private static final double CART_CLEAR = 6.0;
     public static final int CART_TICKS = 20;    private static final int CART_PAUSE_TICKS = 100;
@@ -319,7 +319,7 @@ public final class HumanMovementKernel {
                     players, playerCount);
             hasNpcAttack |= (nextState.flags[actor] & CrowdState.ATTACK_INTENT) != 0;
         }
-        if (hasNpcAttack) resolveNpcAttacks(currentState, nextState, activeCount);
+        if (hasNpcAttack) resolveNpcAttacks(currentState, nextState, activeCount, collisionWorlds);
     }
 
     private boolean shouldRunFullRate(CrowdState state, int actor, PlayerSnapshot players, int playerCount,
@@ -1350,29 +1350,33 @@ public final class HumanMovementKernel {
             boolean jumpRequested = (in.flags[actor] & CrowdState.JUMP_REQUESTED) != 0;
             TerrainCollision.move(collision, in, out, actor, desiredVx, desiredVz, dt, jumpRequested, false);
 
-            boolean stopped = aware && noSlowdown
-                    && (Math.abs(steeringVx) > 1.0f && out.vx[actor] == 0.0f
-                    || Math.abs(steeringVz) > 1.0f && out.vz[actor] == 0.0f);
+            boolean horizBlocked = (Math.abs(steeringVx) > 0.4f && out.vx[actor] == 0.0f)
+                    || (Math.abs(steeringVz) > 0.4f && out.vz[actor] == 0.0f);
+            boolean stopped = aware && noSlowdown && horizBlocked;
             dig(in, out, actor, collision, stopped, aware ? Math.sqrt((foundTargetX - in.x[actor]) * (foundTargetX - in.x[actor])
                     + (foundTargetZ - in.z[actor]) * (foundTargetZ - in.z[actor])) : 0.0);
+            if (horizBlocked && (out.flags[actor] & CrowdState.GROUNDED) != 0 && collision != null
+                    && !TerrainCollision.collidesBox(collision, out.x[actor], out.y[actor] + 1.05, out.z[actor])) {
+                out.flags[actor] |= CrowdState.JUMP_REQUESTED;
+            }
             out.vx[actor] = steeringVx;
             out.vz[actor] = steeringVz;
             trackFall(collision, in, out, actor);
         }
 
-        double combatDistanceSquared = dx * dx + dz * dz;
+        double meleeReach = Math.min(3.0, reach);
         boolean grounded = (out.flags[actor] & CrowdState.GROUNDED) != 0;
         boolean knocked = out.knockbackTicks[actor] > 0;
 
         boolean sprintTurn = sharpFighting && foundTargetPlayerId >= 0 && (in.swings[actor] & 1) != 0
                 && SkillTier.knows(in, actor, SkillTier.Discipline.SWORD, SkillTier.HT4);
         if (sprintTurn && hasCombatTarget && !healing && !potting && !knocked && out.attackCooldown[actor] <= 3
-                && distance <= reach + 0.8) {
+                && distance <= meleeReach + 0.8) {
             out.flags[actor] |= CrowdState.SPRINTING;
         }
 
         if (hasCombatTarget && !healing && !potting && !carting && !sprintTurn && grounded && !knocked && out.attackCooldown[actor] == CRIT_JUMP_LEAD
-                && distance <= reach + 0.3
+                && distance <= meleeReach + 0.3
                 && (sharpFighting && foundTargetPlayerId >= 0
                 && SkillTier.knows(in, actor, SkillTier.Discipline.CRIT, SkillTier.LT4)
                 || GenomeTraits.trait(skill, GenomeTraits.SPRINT_CRIT) >= CRIT_JUMP_SKILL)) {
@@ -1387,8 +1391,8 @@ public final class HumanMovementKernel {
             out.flags[actor] |= CrowdState.JUMP_REQUESTED;
         }
         boolean rising = !grounded && !knocked && out.vy[actor] > 0.0f;
-        if (hasCombatTarget && !healing && !potting && !carting && !crystalling && !regearing && !feinting && combatDistanceSquared <= reach * reach
-                && Math.abs(targetY - in.y[actor]) <= MAX_ATTACK_HEIGHT
+        if (hasCombatTarget && !healing && !potting && !carting && !crystalling && !regearing && !feinting
+                && CombatHitRules.withinReach(in.x[actor], in.y[actor] + 1.62, in.z[actor], targetX, targetY, targetZ, meleeReach)
                 && out.itemUseState[actor] == 0 && out.attackCooldown[actor] == 0 && !rising
 
                 && (!diving || in.fallDistance[actor] >= SMASH_FROM)
@@ -1557,6 +1561,12 @@ public final class HumanMovementKernel {
                 floorBlock(in.z[actor]) >> 4) != null) {
             TerrainCollision.move(collision, in, out, actor, moveX, moveZ, dt,
                     (in.flags[actor] & CrowdState.JUMP_REQUESTED) != 0, false);
+            if (((Math.abs(moveX) > 0.4f && out.vx[actor] == 0.0f)
+                    || (Math.abs(moveZ) > 0.4f && out.vz[actor] == 0.0f))
+                    && (out.flags[actor] & CrowdState.GROUNDED) != 0 && collision != null
+                    && !TerrainCollision.collidesBox(collision, out.x[actor], out.y[actor] + 1.05, out.z[actor])) {
+                out.flags[actor] |= CrowdState.JUMP_REQUESTED;
+            }
             trackFall(collision, in, out, actor);
         }
 
@@ -2098,7 +2108,8 @@ public final class HumanMovementKernel {
         return dx * dx + dz * dz;
     }
 
-    private void resolveNpcAttacks(CrowdState current, CrowdState next, int activeCount) {
+    private void resolveNpcAttacks(CrowdState current, CrowdState next, int activeCount,
+                                   CollisionWorldCache[] collisionWorlds) {
         for (int attacker = 0; attacker < activeCount; attacker++) {
             if ((next.flags[attacker] & (CrowdState.ACTIVE | CrowdState.ATTACK_INTENT))
                     != (CrowdState.ACTIVE | CrowdState.ATTACK_INTENT)) {
@@ -2108,12 +2119,13 @@ public final class HumanMovementKernel {
             if (target < 0 || target >= activeCount || !CombatRules.canAttack(current, attacker, target)) {
                 continue;
             }
-            double dx = current.x[target] - current.x[attacker];
-            double dz = current.z[target] - current.z[attacker];
-            double distanceSquared = dx * dx + dz * dz;
-            double attackRange = 9.0 * aggression * aggression;
-            if (distanceSquared > attackRange
-                    || Math.abs(current.y[target] - current.y[attacker]) > MAX_ATTACK_HEIGHT) {
+            if (!CombatHitRules.withinReach(current.x[attacker], current.y[attacker] + 1.62, current.z[attacker],
+                    current.x[target], current.y[target], current.z[target], 3.0)) {
+                continue;
+            }
+            CollisionWorldCache collision = collisionFor(current, attacker, collisionWorlds);
+            if (!Perception.canSee(collision, current.x[attacker], current.y[attacker], current.z[attacker],
+                    current.x[target], current.y[target], current.z[target])) {
                 continue;
             }
             int weapon = attacker * CrowdState.HOTBAR_SIZE + (next.hotbarSlot[attacker] & 0xff);

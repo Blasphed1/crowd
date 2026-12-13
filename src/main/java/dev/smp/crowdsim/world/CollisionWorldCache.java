@@ -80,7 +80,7 @@ public final class CollisionWorldCache {
 
     public boolean clearLine(double x0, double y0, double z0, double x1, double y1, double z1) {
         double dx = x1 - x0, dy = y1 - y0, dz = z1 - z0;
-        int steps = (int) Math.ceil(Math.sqrt(dx * dx + dy * dy + dz * dz) * 4.0);
+        int steps = (int) Math.ceil(Math.sqrt(dx * dx + dy * dy + dz * dz) * 8.0);
         for (int step = 1; step < steps; step++) {
             double t = (double) step / steps;
             int x = (int) Math.floor(x0 + dx * t), z = (int) Math.floor(z0 + dz * t);

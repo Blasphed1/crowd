@@ -5,11 +5,12 @@ public final class TerrainCollision {
     private static final double HALF_WIDTH = 0.3;
     private static final double HEIGHT = 1.8;
     private static final double EPSILON = 1.0e-7;
-    private static final double STEP_HEIGHT = 1.0;
+    private static final double STEP_HEIGHT = 0.6;
     private static final double GRAVITY = 32.0;
-    private static final double JUMP_SPEED = 8.0;
+    private static final double JUMP_SPEED = 8.4;
     private static final double CLIMB_SPEED = 6.0;
     private static final double TERMINAL_SPEED = 40.0;
+    private static final double MAX_SUBSTEP = 0.15;
 
     private TerrainCollision() {
     }
@@ -46,35 +47,45 @@ public final class TerrainCollision {
         }
 
         boolean blockedX = false;
-        double candidateX = x + desiredVx * frame;
-        if (world != null && collides(world, candidateX, y, z)) {
-            double steppedY = grounded ? findStepHeight(world, candidateX, y, z) : Double.NEGATIVE_INFINITY;
-            if (steppedY != Double.NEGATIVE_INFINITY && !collides(world, x, steppedY, z)) {
-                x = candidateX;
-                y = steppedY;
-                grounded = true;
-                verticalVelocity = 0.0;
-            } else {
-                blockedX = true;
-            }
-        } else {
-            x = candidateX;
-        }
-
         boolean blockedZ = false;
-        double candidateZ = z + desiredVz * frame;
-        if (world != null && collides(world, x, y, candidateZ)) {
-            double steppedY = grounded ? findStepHeight(world, x, y, candidateZ) : Double.NEGATIVE_INFINITY;
-            if (steppedY != Double.NEGATIVE_INFINITY && !collides(world, x, steppedY, z)) {
-                z = candidateZ;
-                y = steppedY;
-                grounded = true;
-                verticalVelocity = 0.0;
-            } else {
-                blockedZ = true;
+        double totalDx = desiredVx * frame;
+        double totalDz = desiredVz * frame;
+        int substeps = Math.max(1, (int) Math.ceil(Math.max(Math.abs(totalDx), Math.abs(totalDz)) / MAX_SUBSTEP));
+        double stepDx = totalDx / substeps;
+        double stepDz = totalDz / substeps;
+        for (int step = 0; step < substeps; step++) {
+            if (!blockedX && stepDx != 0.0) {
+                double candidateX = x + stepDx;
+                if (world != null && collides(world, candidateX, y, z)) {
+                    double steppedY = grounded ? findStepHeight(world, candidateX, y, z) : Double.NEGATIVE_INFINITY;
+                    if (steppedY != Double.NEGATIVE_INFINITY && !collides(world, x, steppedY, z)) {
+                        x = candidateX;
+                        y = steppedY;
+                        grounded = true;
+                        verticalVelocity = 0.0;
+                    } else {
+                        blockedX = true;
+                    }
+                } else {
+                    x = candidateX;
+                }
             }
-        } else {
-            z = candidateZ;
+            if (!blockedZ && stepDz != 0.0) {
+                double candidateZ = z + stepDz;
+                if (world != null && collides(world, x, y, candidateZ)) {
+                    double steppedY = grounded ? findStepHeight(world, x, y, candidateZ) : Double.NEGATIVE_INFINITY;
+                    if (steppedY != Double.NEGATIVE_INFINITY && !collides(world, x, steppedY, z)) {
+                        z = candidateZ;
+                        y = steppedY;
+                        grounded = true;
+                        verticalVelocity = 0.0;
+                    } else {
+                        blockedZ = true;
+                    }
+                } else {
+                    z = candidateZ;
+                }
+            }
         }
 
         if (climb && (blockedX || blockedZ)) {
@@ -123,7 +134,7 @@ public final class TerrainCollision {
         double y = in.y[actor];
         double z = in.z[actor];
 
-        int steps = Math.max(1, (int) Math.ceil(Math.max(Math.abs(moveX), Math.abs(moveZ)) / 0.5));
+        int steps = Math.max(1, (int) Math.ceil(Math.max(Math.abs(moveX), Math.abs(moveZ)) / MAX_SUBSTEP));
         for (int step = 0; step < steps; step++) {
             double nextX = x + moveX / steps;
             if (!collides(world, nextX, y, z)) x = nextX;
@@ -132,7 +143,7 @@ public final class TerrainCollision {
         }
         boolean grounded = false;
         if (moveY > 0.0) {
-            int ySteps = Math.max(1, (int) Math.ceil(moveY / 0.5));
+            int ySteps = Math.max(1, (int) Math.ceil(moveY / MAX_SUBSTEP));
             double dy = moveY / ySteps;
             for (int step = 0; step < ySteps; step++) {
                 if (!collides(world, x, y + dy, z)) y += dy;
