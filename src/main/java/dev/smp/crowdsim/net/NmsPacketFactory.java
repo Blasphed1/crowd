@@ -188,12 +188,6 @@ public final class NmsPacketFactory {
                 EntityTypes.TNT_MINECART, 0, net.minecraft.world.phys.Vec3.ZERO, 0.0);
     }
 
-    public Packet<?> teleport(int id, double x, double y, double z) {
-        return new net.minecraft.network.protocol.game.ClientboundTeleportEntityPacket(id,
-                new net.minecraft.world.entity.PositionMoveRotation(new net.minecraft.world.phys.Vec3(x, y, z),
-                        net.minecraft.world.phys.Vec3.ZERO, 0.0f, 0.0f), java.util.Set.of(), false);
-    }
-
     public Packet<?> creeper(int id, double x, double y, double z) {
         return new ClientboundAddEntityPacket(id, java.util.UUID.randomUUID(), x, y, z, 0.0f, 0.0f,
                 EntityTypes.CREEPER, 0, net.minecraft.world.phys.Vec3.ZERO, 0.0);

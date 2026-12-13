@@ -438,30 +438,8 @@ public final class HumanMovementKernel {
         if (in.speedTicks[actor] > 0) movementSpeed = normal * 1.2;
         try {
             updateActorBody(in, out, actor, activeCount, dt, tick, collisionWorlds, players, playerCount);
-            CollisionWorldCache ground = collisionFor(out, actor, collisionWorlds);
-            climbOut(out, actor, ground);
         } finally {
             movementSpeed = normal;
-        }
-    }
-
-    private static final int CLIMB_OUT_LIMIT = 1;
-
-    private static void climbOut(CrowdState out, int actor, CollisionWorldCache collision) {
-        if (collision == null || (out.flags[actor] & (CrowdState.ACTIVE | CrowdState.DEAD)) != CrowdState.ACTIVE) return;
-        double x = out.x[actor], y = out.y[actor], z = out.z[actor];
-        int bx = floorBlock(x), bz = floorBlock(z);
-        if (collision.chunk(bx >> 4, bz >> 4) == null) return;
-        if (!TerrainCollision.collidesBox(collision, x, y, z)) return;
-        int feet = floorBlock(y + 0.05);
-        for (int up = 1; up <= CLIMB_OUT_LIMIT; up++) {
-            double candidateY = feet + up;
-            if (TerrainCollision.collidesBox(collision, x, candidateY, z)) continue;
-            if (!TerrainCollision.hasSupport(collision, x, candidateY, z)) continue;
-            out.y[actor] = candidateY;
-            if (out.vy[actor] < 0.0f) out.vy[actor] = 0.0f;
-            out.flags[actor] |= CrowdState.GROUNDED;
-            return;
         }
     }
 

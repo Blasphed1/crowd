@@ -405,11 +405,6 @@ public final class NpcRuntime {
             if ((events & NpcDamage.EVENT_BLOCKED) != 0)
                 send(viewer, packets.shieldBlock(state.x[slot], state.y[slot] + 1.0, state.z[slot], tick * 31L + id));
             if ((events & NpcDamage.EVENT_TOTEM) != 0) send(viewer, packets.totemPop(id));
-            if ((events & NpcDamage.EVENT_PEARL_LAND) != 0) {
-                send(viewer, packets.pearlLand(state.x[slot], state.y[slot], state.z[slot], tick * 31L + id));
-
-                sendExactPosition(v, viewer, state, slot);
-            }
             if ((events & NpcDamage.EVENT_POT) != 0 && mayShowEffect(v, state, slot))
                 send(viewer, packets.potionSplash(state.x[slot], state.y[slot], state.z[slot]));
             if ((events & (NpcDamage.EVENT_HURT | NpcDamage.EVENT_DEATH)) != 0) {
@@ -816,16 +811,21 @@ public final class NpcRuntime {
             forViewersOf(state, go.slot, viewer -> send(viewer, packets.swing(go.actorId)));
             restoreHand(state, go.slot);
             go.py += 0.6;
+            showAt(state, go, packets.move(go.creeperA, (short) 0, (short) Math.round(0.6 * 4096.0), (short) 0,
+                    (byte) 0, (byte) 0, false));
             double[] v = CreeperTech.lob(go.aimX - go.px, go.aimY + 0.3 - go.py, go.aimZ - go.pz, go.flight);
             go.vx = v[0]; go.vy = v[1]; go.vz = v[2];
             world.playSound(new org.bukkit.Location(world, go.px, go.py, go.pz), org.bukkit.Sound.ENTITY_CREEPER_PRIMED, 1.0f, 1.0f);
         }
         if (age > hitAt && age <= hitAt + go.flight) {
+            double prevX = go.px, prevY = go.py, prevZ = go.pz;
             go.vy -= 0.04;
             go.px += go.vx; go.py += go.vy; go.pz += go.vz;
             go.vx *= 0.98; go.vy *= 0.98; go.vz *= 0.98;
-            final double x = go.px, y = go.py, z = go.pz;
-            showAt(state, go, packets.teleport(go.creeperA, x, y, z));
+            short dx = (short) Math.max(-Short.MAX_VALUE, Math.min(Short.MAX_VALUE, Math.round((go.px - prevX) * 4096.0)));
+            short dy = (short) Math.max(-Short.MAX_VALUE, Math.min(Short.MAX_VALUE, Math.round((go.py - prevY) * 4096.0)));
+            short dz = (short) Math.max(-Short.MAX_VALUE, Math.min(Short.MAX_VALUE, Math.round((go.pz - prevZ) * 4096.0)));
+            showAt(state, go, packets.move(go.creeperA, dx, dy, dz, (byte) 0, (byte) 0, false));
         }
         if (age >= hitAt + go.flight) {
             remove(go.creeperA);
@@ -2133,6 +2133,7 @@ public final class NpcRuntime {
         CrowdSpawner.Placer placer = placer(center.getWorld());
         for (int slot = 0; slot < spawner.activeCount(); slot++) {
             if ((state.flags[slot] & (CrowdState.ACTIVE | CrowdState.DEAD)) != CrowdState.ACTIVE) continue;
+            if (state.worldIndex[slot] != world) continue;
             double radial = total <= 1 ? 0.0 : spawnRadius * Math.sqrt(moved / (double) (total - 1));
             double angle = moved * 2.399963229728653;
             double x = center.getX() + Math.cos(angle) * radial, z = center.getZ() + Math.sin(angle) * radial;
@@ -2147,13 +2148,11 @@ public final class NpcRuntime {
                         : collision.surfaceHeightAt((int) Math.floor(x), (int) Math.floor(z));
                 y = surface == Integer.MIN_VALUE ? center.getY() : surface + 1.0;
             }
-            state.worldIndex[slot] = world;
-            state.x[slot] = state.targetX[slot] = state.spawnX[slot] = state.wanderOriginX[slot] = x;
-            state.y[slot] = state.targetY[slot] = state.spawnY[slot] = y;
-            state.z[slot] = state.targetZ[slot] = state.spawnZ[slot] = state.wanderOriginZ[slot] = z;
-            state.vx[slot] = state.vy[slot] = state.vz[slot] = 0.0f;
-            state.fallDistance[slot] = state.landedFall[slot] = 0.0f;
-            state.knockbackTicks[slot] = 0;
+            // Route NPCs to walk toward the target spot instead of teleporting them.
+            state.targetX[slot] = state.spawnX[slot] = state.wanderOriginX[slot] = x;
+            state.targetY[slot] = state.spawnY[slot] = y;
+            state.targetZ[slot] = state.spawnZ[slot] = state.wanderOriginZ[slot] = z;
+            state.wanderDecisionTicks[slot] = 200;
             moved++;
         }
         return moved;
@@ -2727,14 +2726,20 @@ public final class NpcRuntime {
             int dx = RelativeMoveDelta.encode(a.x[slot], sentX[viewerIndex], slot);
             int dy = RelativeMoveDelta.encode(a.y[slot], sentY[viewerIndex], slot);
             int dz = RelativeMoveDelta.encode(a.z[slot], sentZ[viewerIndex], slot);
-            if (Math.abs(dx) > Short.MAX_VALUE || Math.abs(dy) > Short.MAX_VALUE || Math.abs(dz) > Short.MAX_VALUE
-                    || ViewerResync.due(tick, lastExactTick[viewerIndex][slot], resyncTicks)) {
-                sendExactPosition(viewerIndex, viewer, a, slot);
-            } else {
-                send(viewer, packets.move(a.entityId[slot], (short) dx, (short) dy, (short) dz,
-                        angle(a.yaw[slot]), angle(a.pitch[slot]), (a.flags[slot] & CrowdState.GROUNDED) != 0));
-            }
-            send(viewer, packets.head(a.entityId[slot], angle(a.yaw[slot])));
+            boolean onGround = (a.flags[slot] & CrowdState.GROUNDED) != 0;
+            byte yawByte = angle(a.yaw[slot]);
+            byte pitchByte = angle(a.pitch[slot]);
+            do {
+                int stepX = Math.max(-Short.MAX_VALUE, Math.min(Short.MAX_VALUE, dx));
+                int stepY = Math.max(-Short.MAX_VALUE, Math.min(Short.MAX_VALUE, dy));
+                int stepZ = Math.max(-Short.MAX_VALUE, Math.min(Short.MAX_VALUE, dz));
+                send(viewer, packets.move(a.entityId[slot], (short) stepX, (short) stepY, (short) stepZ,
+                        yawByte, pitchByte, onGround));
+                dx -= stepX;
+                dy -= stepY;
+                dz -= stepZ;
+            } while (dx != 0 || dy != 0 || dz != 0);
+            send(viewer, packets.head(a.entityId[slot], yawByte));
         }
         for (int i = 0; i < state.poseUpdateCount; i++) {
             int id = state.poseUpdateActorId(i), slot = VirtualEntityIds.slot(id, capacity);
@@ -2761,15 +2766,6 @@ public final class NpcRuntime {
             }
         }
         for (int i = 0; i < state.animateCount; i++) send(viewer, packets.swing(state.animatedActorId(i)));
-    }
-
-    private void sendExactPosition(int viewerIndex, Player viewer, CrowdState a, int slot) {
-        if (sentX[viewerIndex] == null) return;
-        send(viewer, new net.minecraft.network.protocol.game.ClientboundTeleportEntityPacket(a.entityId[slot],
-                new net.minecraft.world.entity.PositionMoveRotation(new Vec3(a.x[slot], a.y[slot], a.z[slot]), Vec3.ZERO,
-                        a.yaw[slot], a.pitch[slot]), java.util.Set.of(), (a.flags[slot] & CrowdState.GROUNDED) != 0));
-        sentX[viewerIndex][slot] = a.x[slot]; sentY[viewerIndex][slot] = a.y[slot]; sentZ[viewerIndex][slot] = a.z[slot];
-        lastExactTick[viewerIndex][slot] = tick;
     }
 
     private static final double MELEE_LIMIT = 6.5;
