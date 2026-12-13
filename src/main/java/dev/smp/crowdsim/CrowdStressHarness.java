@@ -1,5 +1,16 @@
 package dev.smp.crowdsim;
 
+import dev.smp.crowdsim.ai.ActorSpatialGrid;
+import dev.smp.crowdsim.world.BitPackedChunkCache;
+import dev.smp.crowdsim.world.CollisionKind;
+import dev.smp.crowdsim.world.CollisionWorldCache;
+import dev.smp.crowdsim.state.CrowdArena;
+import dev.smp.crowdsim.state.CrowdState;
+import dev.smp.crowdsim.ai.HumanMovementKernel;
+import dev.smp.crowdsim.ai.PlayerSnapshot;
+import dev.smp.crowdsim.state.RuntimeCapacity;
+import dev.smp.crowdsim.net.ViewerScheduler;
+import dev.smp.crowdsim.net.ViewerState;
 import com.sun.management.ThreadMXBean;
 import java.lang.management.ManagementFactory;
 import java.util.Arrays;

@@ -1,5 +1,74 @@
 package dev.smp.crowdsim;
 
+import dev.smp.crowdsim.scene.Acting;
+import dev.smp.crowdsim.net.ActorLoadoutPackets;
+import dev.smp.crowdsim.ai.ActorSpatialGrid;
+import dev.smp.crowdsim.world.ChunkCollisionListener;
+import dev.smp.crowdsim.world.CollisionWorldCache;
+import dev.smp.crowdsim.combat.CombatGenomeRules;
+import dev.smp.crowdsim.combat.CombatHitRules;
+import dev.smp.crowdsim.combat.CombatRules;
+import dev.smp.crowdsim.combat.CreeperTech;
+import dev.smp.crowdsim.state.CrowdArena;
+import dev.smp.crowdsim.state.CrowdSpawner;
+import dev.smp.crowdsim.state.CrowdState;
+import dev.smp.crowdsim.combat.DamageKind;
+import dev.smp.crowdsim.combat.DeathMessages;
+import dev.smp.crowdsim.combat.DeathRules;
+import dev.smp.crowdsim.world.EnvironmentRules;
+import dev.smp.crowdsim.world.EnvironmentSampler;
+import dev.smp.crowdsim.state.Explain;
+import dev.smp.crowdsim.state.GenomeTraits;
+import dev.smp.crowdsim.world.Ground;
+import dev.smp.crowdsim.world.GroundLootIndex;
+import dev.smp.crowdsim.combat.HazardRules;
+import dev.smp.crowdsim.net.HitDebugState;
+import dev.smp.crowdsim.ai.HumanMovementKernel;
+import dev.smp.crowdsim.kit.ItemKinds;
+import dev.smp.crowdsim.kit.KitImport;
+import dev.smp.crowdsim.kit.KitYamlStore;
+import dev.smp.crowdsim.combat.KnockbackRules;
+import dev.smp.crowdsim.director.Leaderboard;
+import dev.smp.crowdsim.kit.LoadoutRegistry;
+import dev.smp.crowdsim.ai.LootScavengingRules;
+import dev.smp.crowdsim.net.MpscHitQueue;
+import dev.smp.crowdsim.state.NameRegistry;
+import dev.smp.crowdsim.net.NativeHitDeduplicator;
+import dev.smp.crowdsim.net.NativeNpcHitRouter;
+import dev.smp.crowdsim.net.NettyHitBridge;
+import dev.smp.crowdsim.net.NmsPacketFactory;
+import dev.smp.crowdsim.combat.NpcDamage;
+import dev.smp.crowdsim.state.NpcRoleRules;
+import dev.smp.crowdsim.net.NpcTeamPackets;
+import dev.smp.crowdsim.ai.NullOrder;
+import dev.smp.crowdsim.scene.NullSummoner;
+import dev.smp.crowdsim.combat.OrbitalCannon;
+import dev.smp.crowdsim.ai.PearlFlight;
+import dev.smp.crowdsim.state.Persona;
+import dev.smp.crowdsim.combat.PlayerMelee;
+import dev.smp.crowdsim.ai.PlayerSnapshot;
+import dev.smp.crowdsim.ai.PlayerTargeting;
+import dev.smp.crowdsim.state.Profiles;
+import dev.smp.crowdsim.net.RelativeMoveDelta;
+import dev.smp.crowdsim.ai.RingPlan;
+import dev.smp.crowdsim.state.RuntimeCapacity;
+import dev.smp.crowdsim.scene.Scene;
+import dev.smp.crowdsim.state.SkillTier;
+import dev.smp.crowdsim.combat.SpokeCannon;
+import dev.smp.crowdsim.ai.SpokeGuard;
+import dev.smp.crowdsim.ai.SpokeOrder;
+import dev.smp.crowdsim.kit.Supplies;
+import dev.smp.crowdsim.scene.Take;
+import dev.smp.crowdsim.world.TemporaryBlockRollbackQueue;
+import dev.smp.crowdsim.world.TemporaryWaterRegistry;
+import dev.smp.crowdsim.ai.UtilityPlacementRules;
+import dev.smp.crowdsim.ai.Vendetta;
+import dev.smp.crowdsim.net.ViewerPrefs;
+import dev.smp.crowdsim.net.ViewerResync;
+import dev.smp.crowdsim.net.ViewerScheduler;
+import dev.smp.crowdsim.net.ViewerState;
+import dev.smp.crowdsim.state.VirtualEntityIds;
+import dev.smp.crowdsim.combat.WorldDamageRouter;
 import java.util.UUID;
 import java.util.ArrayList;
 import net.minecraft.network.protocol.Packet;
@@ -41,6 +110,7 @@ public final class NpcRuntime {
     private final double[][] sentX = new double[MAX_VIEWERS][];
     private final double[][] sentY = new double[MAX_VIEWERS][];
     private final double[][] sentZ = new double[MAX_VIEWERS][];
+    private final long[][] lastExactTick = new long[MAX_VIEWERS][];
     private final NmsPacketFactory packets = new NmsPacketFactory();
     private LoadoutRegistry loadouts = new LoadoutRegistry();
     private Profiles profiles = Profiles.empty();
@@ -94,8 +164,7 @@ public final class NpcRuntime {
     private int pearlIds;
 
     private final java.util.List<Object[]> arrowsOut = new java.util.ArrayList<>();
-    static final String ARROW_TAG = "crowdsim_arrow";
-    private final java.util.List<Cart> burningCarts = new java.util.ArrayList<>();
+    public static final String ARROW_TAG = "crowdsim_arrow";    private final java.util.List<Cart> burningCarts = new java.util.ArrayList<>();
     private float cartPower = 4.0f;
     private static final int CRYSTAL_OBSIDIAN_TICKS = 200;
     private final java.util.List<Crystal> crystals = new java.util.ArrayList<>();
@@ -112,10 +181,7 @@ public final class NpcRuntime {
     private int maceBreach = 4;
 
     private static final class Cart {
-        int slot, actorId, cartEntity, worldIndex;
-        double x, y, z;
-        long start;
-    }
+        public int slot, actorId, cartEntity, worldIndex;        public double x, y, z;        public long start;    }
 
     private static final int CART_SET_TICKS = 6, CART_SHOT_TICKS = 12, CART_BLAST_TICKS = 16;
     private final TemporaryWaterRegistry temporaryWater;
@@ -134,9 +200,7 @@ public final class NpcRuntime {
     private boolean nullSoldiers;
 
     private SkillTier.Mix tierMix, nullTierMix;
-    static final String DEFAULT_TIERS = "lt5:5, ht5:10, lt4:20, ht4:25, lt3:20, ht3:12, lt2:5, ht2:2, lt1:0.8, ht1:0.2";
-    static final String DEFAULT_NULL_TIERS = "ht4:20, lt3:30, ht3:30, lt2:15, ht2:4, lt1:1";
-    private double viewDistance = 64.0;
+    public static final String DEFAULT_TIERS = "lt5:5, ht5:10, lt4:20, ht4:25, lt3:20, ht3:12, lt2:5, ht2:2, lt1:0.8, ht1:0.2";    public static final String DEFAULT_NULL_TIERS = "ht4:20, lt3:30, ht3:30, lt2:15, ht2:4, lt1:1";    private double viewDistance = 64.0;
     private int nametagLimit = 40;
     private boolean glint;
     private final boolean[] namesShown = new boolean[MAX_VIEWERS];
@@ -270,16 +334,9 @@ public final class NpcRuntime {
         leaderboard.start();
     }
 
-    CrowdState state() { return arena.current(); }
-    int actorSlots() { return spawner.activeCount(); }
-    ActorSpatialGrid grid() { return viewerGrid; }
-    int worldIndex(ServerLevel level) { return terrain.worldIndexFor(level.getWorld()); }
-    CollisionWorldCache collisionFor(ServerLevel level) { return terrain.cacheAt(worldIndex(level)); }
-
-    void attribute(int slot, Component killer, Component weapon) { attribute(slot, killer, weapon, true); }
-
-    void attribute(int slot, Component killer, Component weapon, boolean living) {
-        killerNames[slot] = killer;
+    public CrowdState state() { return arena.current(); }    public int actorSlots() { return spawner.activeCount(); }    public ActorSpatialGrid grid() { return viewerGrid; }    public int worldIndex(ServerLevel level) { return terrain.worldIndexFor(level.getWorld()); }    public CollisionWorldCache collisionFor(ServerLevel level) { return terrain.cacheAt(worldIndex(level)); }
+    public void attribute(int slot, Component killer, Component weapon) { attribute(slot, killer, weapon, true); }
+    public void attribute(int slot, Component killer, Component weapon, boolean living) {        killerNames[slot] = killer;
         weaponNames[slot] = weapon;
 
         if (killer != null && living) {
@@ -289,8 +346,7 @@ public final class NpcRuntime {
         }
     }
 
-    void flush(int slot) {
-        CrowdState state = arena.current();
+    public void flush(int slot) {        CrowdState state = arena.current();
         int events = state.damageEvents[slot];
         if (events == 0) return;
         state.damageEvents[slot] = 0;
@@ -606,15 +662,7 @@ public final class NpcRuntime {
     }
 
     private static final class CreeperMove {
-        int slot, actorId, worldIndex;
-        CreeperTech.Move move;
-        long start;
-        double fromX, fromY, fromZ, aimX, aimY, aimZ, dirX, dirZ;
-        int creeperA = -1, creeperB = -1, tntA = -1, tntB = -1;
-        boolean launched, launchedB, fired;
-        int flight, lobAt, blastAt;
-        double px, py, pz, vx, vy, vz;
-    }
+        public int slot, actorId, worldIndex;        public CreeperTech.Move move;        public long start;        public double fromX, fromY, fromZ, aimX, aimY, aimZ, dirX, dirZ;        public int creeperA = -1, creeperB = -1, tntA = -1, tntB = -1;        public boolean launched, launchedB, fired;        public int flight, lobAt, blastAt;        public double px, py, pz, vx, vy, vz;    }
 
     private final java.util.List<CreeperMove> creeperMoves = new java.util.ArrayList<>();
     private static final double CREEPER_BLAST = 3.0, TNT_BLAST = 4.0;
@@ -861,11 +909,7 @@ public final class NpcRuntime {
     }
 
     private static final class Crystal {
-        int slot, actorId, entity, worldIndex, step;
-        boolean anchor;
-        float x, y, z;
-        long start;
-    }
+        public int slot, actorId, entity, worldIndex, step;        public boolean anchor;        public float x, y, z;        public long start;    }
 
     private void layObsidian(CrowdState state, int slot) {
         org.bukkit.World world = terrain.worldAt(state.worldIndex[slot]);
@@ -1121,6 +1165,7 @@ public final class NpcRuntime {
             sentX[v][slot] = state.x[slot];
             sentY[v][slot] = state.y[slot];
             sentZ[v][slot] = state.z[slot];
+            lastExactTick[v][slot] = tick;
         }
     }
 
@@ -1183,8 +1228,7 @@ public final class NpcRuntime {
             NpcDamage.hurt(state, slot, DamageKind.CRAMMING, 6.0f, -1);
     }
 
-    int damageActors(org.bukkit.Location center, double radius, float amount, DamageKind kind) {
-        CrowdState state = arena.current();
+    public int damageActors(org.bukkit.Location center, double radius, float amount, DamageKind kind) {        CrowdState state = arena.current();
         int world = center == null ? -1 : terrain.worldIndexFor(center.getWorld());
         int hit = 0;
         for (int slot = 0; slot < spawner.activeCount(); slot++) {
@@ -1259,8 +1303,7 @@ public final class NpcRuntime {
             nativeHits.add(((CraftPlayer) attacker).getHandle().getId(), entityId);
         }
     }
-    Plugin plugin() { return plugin; }
-    public void stop() {
+    public Plugin plugin() { return plugin; }    public void stop() {
         if (summoner != null) { summoner.cancel(); summoner.save(); }
         if (leaderboard != null) leaderboard.stop();
         if (task != null) task.cancel();
@@ -1370,18 +1413,15 @@ public final class NpcRuntime {
                 : NullOrder.formUp(anchorX, anchorZ, anchorYaw, formationSize));
     }
 
-    int orderRing(Player target) {
-        orderKind = NullOrder.Kind.RING;
+    public int orderRing(Player target) {        orderKind = NullOrder.Kind.RING;
         followed = null;
         ringed = ((CraftPlayer) target).getHandle().getId();
         victim = target.getUniqueId();
         return assignPlaces();
     }
 
-    int spokeGuards() { return spokeGuards; }
-
-    void setSpokeGuards(int count) {
-        spokeGuards = Math.max(0, Math.min(32, count));
+    public int spokeGuards() { return spokeGuards; }
+    public void setSpokeGuards(int count) {        spokeGuards = Math.max(0, Math.min(32, count));
         SpokeGuard.assign(arena.current(), spawner.activeCount(), spokeGuards);
     }
 
@@ -1421,8 +1461,7 @@ public final class NpcRuntime {
         }
     }
 
-    void orderSpoke(SpokeOrder.Kind kind, Player target) {
-        spokeKind = kind;
+    public void orderSpoke(SpokeOrder.Kind kind, Player target) {        spokeKind = kind;
         int id = target == null ? -1 : ((CraftPlayer) target).getHandle().getId();
         spokeVictim = target == null ? null : target.getUniqueId();
 
@@ -1437,8 +1476,7 @@ public final class NpcRuntime {
         else if (orderKind == NullOrder.Kind.RING) orderNull(NullOrder.Kind.FREE);
     }
 
-    void orderKneel(Player target) {
-        orderKind = NullOrder.Kind.KNEEL;
+    public void orderKneel(Player target) {        orderKind = NullOrder.Kind.KNEEL;
         followed = null;
         victim = target.getUniqueId();
         kernel.setNullOrder(NullOrder.kneel(((CraftPlayer) target).getHandle().getId()));
@@ -1454,14 +1492,12 @@ public final class NpcRuntime {
         }
     }
 
-    void orderNull(NullOrder.Kind kind) {
-        orderKind = kind;
+    public void orderNull(NullOrder.Kind kind) {        orderKind = kind;
         followed = null;
         kernel.setNullOrder(kind == NullOrder.Kind.HOLD ? NullOrder.hold() : NullOrder.free());
     }
 
-    int orderFormation(Location anchor) {
-        orderKind = NullOrder.Kind.FORMATION;
+    public int orderFormation(Location anchor) {        orderKind = NullOrder.Kind.FORMATION;
         followed = null;
         anchorX = anchor.getX();
         anchorZ = anchor.getZ();
@@ -1469,15 +1505,13 @@ public final class NpcRuntime {
         return assignPlaces();
     }
 
-    int orderFollow(Player leader) {
-        int count = orderFormation(leader.getLocation());
+    public int orderFollow(Player leader) {        int count = orderFormation(leader.getLocation());
         followed = leader.getUniqueId();
         followedWorld = leader.getWorld();
         return count;
     }
 
-    void orderAttack(Player target) {
-        orderKind = NullOrder.Kind.ATTACK;
+    public void orderAttack(Player target) {        orderKind = NullOrder.Kind.ATTACK;
 
         summoner.setAlly(target.getUniqueId(), false);
         followed = null;
@@ -1509,8 +1543,7 @@ public final class NpcRuntime {
         publishFormation();
     }
 
-    java.util.List<String> positionsNear(Location at) {
-        CrowdState state = arena.current();
+    public java.util.List<String> positionsNear(Location at) {        CrowdState state = arena.current();
         java.util.List<String> lines = new java.util.ArrayList<>();
         for (int slot = 0; slot < state.capacity && lines.size() < 120; slot++) {
             if ((state.flags[slot] & CrowdState.ACTIVE) == 0 || terrain.worldAt(state.worldIndex[slot]) != at.getWorld()) continue;
@@ -1521,8 +1554,7 @@ public final class NpcRuntime {
         return lines;
     }
 
-    java.util.List<String> explainNearest(Location at) {
-        CrowdState state = arena.current();
+    public java.util.List<String> explainNearest(Location at) {        CrowdState state = arena.current();
         int best = -1;
         double nearest = 32.0 * 32.0;
         for (int slot = 0; slot < state.capacity; slot++) {
@@ -1547,8 +1579,7 @@ public final class NpcRuntime {
 
     private static final int SCENE_MODES = CrowdState.PVP | CrowdState.WANDER | CrowdState.NEUTRAL;
 
-    int saveScene(org.bukkit.World world, String name) throws java.io.IOException {
-        String file = Scene.fileName(name);
+    public int saveScene(org.bukkit.World world, String name) throws java.io.IOException {        String file = Scene.fileName(name);
         CrowdState state = arena.current();
         java.util.List<Scene.Actor> cast = new java.util.ArrayList<>();
         for (int slot = 0; slot < state.capacity; slot++) {
@@ -1563,8 +1594,7 @@ public final class NpcRuntime {
         return cast.size();
     }
 
-    int loadScene(String name) throws java.io.IOException, org.bukkit.configuration.InvalidConfigurationException {
-        org.bukkit.configuration.file.YamlConfiguration yaml = new org.bukkit.configuration.file.YamlConfiguration();
+    public int loadScene(String name) throws java.io.IOException, org.bukkit.configuration.InvalidConfigurationException {        org.bukkit.configuration.file.YamlConfiguration yaml = new org.bukkit.configuration.file.YamlConfiguration();
         yaml.load(new java.io.File(plugin.getDataFolder(), "scenes/" + Scene.fileName(name)));
         org.bukkit.World world = Bukkit.getWorld(Scene.world(yaml));
         if (world == null) throw new IllegalArgumentException("that scene's world is not loaded");
@@ -1617,10 +1647,8 @@ public final class NpcRuntime {
         resend(state, slot, true);
     }
 
-    Acting acting() { return acting; }
-
-    int castPerformer(Location start, String profile) {
-        CrowdState state = arena.current();
+    public Acting acting() { return acting; }
+    public int castPerformer(Location start, String profile) {        CrowdState state = arena.current();
         int slot = -1;
         if (profile != null) {
             int next = spawner.firstFree();
@@ -1643,13 +1671,11 @@ public final class NpcRuntime {
         return slot;
     }
 
-    boolean canFly(String profile) {
-        String kit = profiles.require(profile).kit();
+    public boolean canFly(String profile) {        String kit = profiles.require(profile).kit();
         return kit != null && loadouts.require(kit).supplies().glider();
     }
 
-    Location groundAt(org.bukkit.World world, double x, double y, double z) {
-        double[] place = world.isChunkLoaded((int) Math.floor(x) >> 4, (int) Math.floor(z) >> 4)
+    public Location groundAt(org.bukkit.World world, double x, double y, double z) {        double[] place = world.isChunkLoaded((int) Math.floor(x) >> 4, (int) Math.floor(z) >> 4)
                 ? placer(world).place(x, z) : null;
         return place == null ? new Location(world, x, y, z) : new Location(world, place[0], place[1], place[2]);
     }
@@ -1680,16 +1706,13 @@ public final class NpcRuntime {
         });
     }
 
-    void forgetWings(int slot) { gliding.clear(slot); }
-
-    boolean stillPerforming(int slot, int actorId) {
-        CrowdState state = arena.current();
+    public void forgetWings(int slot) { gliding.clear(slot); }
+    public boolean stillPerforming(int slot, int actorId) {        CrowdState state = arena.current();
         return state.entityId[slot] == actorId && state.scripted[slot] != 0
                 && (state.flags[slot] & (CrowdState.ACTIVE | CrowdState.DEAD)) == CrowdState.ACTIVE;
     }
 
-    void releasePerformer(int slot, int actorId) {
-        if (stillPerforming(slot, actorId)) {
+    public void releasePerformer(int slot, int actorId) {        if (stillPerforming(slot, actorId)) {
             CrowdState state = arena.current();
             state.scripted[slot] = 0;
             state.fallDistance[slot] = 0.0f;
@@ -1701,8 +1724,7 @@ public final class NpcRuntime {
         }
     }
 
-    void pose(int slot, Take.Frame frame, boolean newItem) {
-        CrowdState state = arena.current();
+    public void pose(int slot, Take.Frame frame, boolean newItem) {        CrowdState state = arena.current();
         state.x[slot] = frame.x();
         state.y[slot] = frame.y();
         state.z[slot] = frame.z();
@@ -1727,11 +1749,7 @@ public final class NpcRuntime {
         }
     }
 
-    java.util.List<String> profileNames() { return profiles.names(); }
-    Profiles.Rank profileRank(String key) { return profiles.require(key).rank(); }
-    NullSummoner summoner() { return summoner; }
-    Leaderboard leaderboard() { return leaderboard; }
-
+    public java.util.List<String> profileNames() { return profiles.names(); }    public Profiles.Rank profileRank(String key) { return profiles.require(key).rank(); }    public NullSummoner summoner() { return summoner; }    public Leaderboard leaderboard() { return leaderboard; }
     private org.bukkit.Location regearAt;
 
     private java.io.File regearFile() { return new java.io.File(plugin.getDataFolder(), "regear.yml"); }
@@ -1748,8 +1766,7 @@ public final class NpcRuntime {
         kernel.setRegear(terrain.worldIndexFor(at.getWorld()), at.getX(), at.getY(), at.getZ());
     }
 
-    void setRegear(org.bukkit.Location at) {
-        applyRegear(at);
+    public void setRegear(org.bukkit.Location at) {        applyRegear(at);
         var yaml = new org.bukkit.configuration.file.YamlConfiguration();
         yaml.set("world", at.getWorld().getName());
         yaml.set("x", at.getX());
@@ -1759,36 +1776,29 @@ public final class NpcRuntime {
         catch (java.io.IOException failed) { plugin.getLogger().warning("Could not save regear.yml: " + failed.getMessage()); }
     }
 
-    void clearRegear() {
-        regearAt = null;
+    public void clearRegear() {        regearAt = null;
         kernel.clearRegear();
         regearFile().delete();
     }
 
-    String regearStatus() {
-        return regearAt == null ? "No regear station. Stand somewhere and use /npctest regear here."
+    public String regearStatus() {        return regearAt == null ? "No regear station. Stand somewhere and use /npctest regear here."
                 : String.format("Regear station at %.0f, %.0f, %.0f in %s: fighters out of healing and under 6 hearts run there, restock and come back.",
                 regearAt.getX(), regearAt.getY(), regearAt.getZ(), regearAt.getWorld().getName());
     }
-    OrbitalCannon cannon() { return cannon; }
-    long currentTick() { return tick; }
-
-    int spawnProfile(Location center, int count, String key, double radius) {
-        double usual = spawnRadius;
+    public OrbitalCannon cannon() { return cannon; }    public long currentTick() { return tick; }
+    public int spawnProfile(Location center, int count, String key, double radius) {        double usual = spawnRadius;
         spawnRadius = radius;
         try { return spawnProfile(center, count, key); }
         finally { spawnRadius = usual; }
     }
 
-    void flyPearl(org.bukkit.World world, double x, double y, double z, double[] velocity, int ticks) {
-        int pearl = 1_400_000_000 + (pearlIds++ & 0xffff);
+    public void flyPearl(org.bukkit.World world, double x, double y, double z, double[] velocity, int ticks) {        int pearl = 1_400_000_000 + (pearlIds++ & 0xffff);
         sendNear(world, x, y, z, packets.pearl(pearl, x, y, z, new Vec3(velocity[0], velocity[1], velocity[2])));
         sendNear(world, x, y, z, packets.pearlThrow(x, y, z, tick * 31L + pearl));
         pearlsInFlight.add(new long[] {pearl, tick + ticks});
     }
 
-    void pearlSound(Location at) {
-        sendNear(at.getWorld(), at.getX(), at.getY(), at.getZ(),
+    public void pearlSound(Location at) {        sendNear(at.getWorld(), at.getX(), at.getY(), at.getZ(),
                 packets.pearlLand(at.getX(), at.getY(), at.getZ(), tick * 31L + (long) at.getX()));
     }
 
@@ -1803,8 +1813,7 @@ public final class NpcRuntime {
     private final java.util.List<long[]> ringChunks = new java.util.ArrayList<>();
     private static final int RING_CHUNK_CAP = 1500;
 
-    int spawnRing(org.bukkit.World world, double centerX, double centerZ, double radius, int count, String key) {
-        profiles.require(key);
+    public int spawnRing(org.bukkit.World world, double centerX, double centerZ, double radius, int count, String key) {        profiles.require(key);
         java.util.List<RingPlan.Segment> places = RingPlan.segments(centerX, centerZ, radius, count);
         double outermost = radius;
         for (RingPlan.Segment place : places) outermost = Math.max(outermost, Math.hypot(place.x() - centerX, place.z() - centerZ));
@@ -1852,8 +1861,7 @@ public final class NpcRuntime {
         ringWorld = null;
     }
 
-    int spawnProfile(Location center, int count, String key) {
-        Profiles.Profile profile = profiles.require(key);
+    public int spawnProfile(Location center, int count, String key) {        Profiles.Profile profile = profiles.require(key);
         if (profile.kit() != null) loadouts.require(profile.kit());
         int mode = teamMode;
         pendingProfile = profile;
@@ -1862,8 +1870,7 @@ public final class NpcRuntime {
         finally { pendingProfile = null; teamMode = mode; }
     }
 
-    int convert(Location center, int count, String key) {
-        Profiles.Profile profile = profiles.require(key);
+    public int convert(Location center, int count, String key) {        Profiles.Profile profile = profiles.require(key);
         LoadoutRegistry.Kit kit = profile.kit() == null ? null : loadouts.require(profile.kit());
         int world = terrain.worldIndexFor(center.getWorld());
         CrowdState state = arena.current();
@@ -1974,16 +1981,13 @@ public final class NpcRuntime {
     }
 
     private ViewerPrefs viewerPrefs;
-    ViewerPrefs viewerPrefs() {
-        if (viewerPrefs == null) viewerPrefs = ViewerPrefs.load(new java.io.File(plugin.getDataFolder(), "viewer-settings.yml"));
+    public ViewerPrefs viewerPrefs() {        if (viewerPrefs == null) viewerPrefs = ViewerPrefs.load(new java.io.File(plugin.getDataFolder(), "viewer-settings.yml"));
         return viewerPrefs;
     }
-    void saveViewerPrefs() {
-        try { plugin.getDataFolder().mkdirs(); viewerPrefs().save(new java.io.File(plugin.getDataFolder(), "viewer-settings.yml")); }
+    public void saveViewerPrefs() {        try { plugin.getDataFolder().mkdirs(); viewerPrefs().save(new java.io.File(plugin.getDataFolder(), "viewer-settings.yml")); }
         catch (java.io.IOException failed) { plugin.getLogger().warning("Could not save viewer-settings.yml: " + failed.getMessage()); }
     }
-    double serverViewRadius(Player player) {
-        int distance = player.getClientViewDistance();
+    public double serverViewRadius(Player player) {        int distance = player.getClientViewDistance();
         if (distance <= 0) distance = player.getSendViewDistance();
         if (distance <= 0) distance = player.getWorld().getViewDistance();
         return Math.max(16.0, Math.min(viewDistance, distance * 16.0));
@@ -2224,8 +2228,7 @@ public final class NpcRuntime {
     }
 
     public void saveKit(String name, org.bukkit.inventory.ItemStack[] armor,
-                        org.bukkit.inventory.ItemStack[] hotbar, org.bukkit.inventory.ItemStack[] pack)
-            throws java.io.IOException {
+                        org.bukkit.inventory.ItemStack[] hotbar, org.bukkit.inventory.ItemStack[] pack)            throws java.io.IOException {
         if (name == null || !name.matches("[A-Za-z0-9_-]{1,32}"))
             throw new IllegalArgumentException("kit name must use 1..32 letters, digits, underscores, or hyphens");
         if (armor == null || armor.length != 5 || hotbar == null || hotbar.length != CrowdState.HOTBAR_SIZE)
@@ -2248,8 +2251,7 @@ public final class NpcRuntime {
     }
 
     public void duplicateKit(String sourceName, String name, org.bukkit.inventory.ItemStack[] armor,
-                             org.bukkit.inventory.ItemStack[] hotbar, org.bukkit.inventory.ItemStack[] pack) throws java.io.IOException {
-        if (name == null || !name.matches("[A-Za-z0-9_-]{1,32}"))
+                             org.bukkit.inventory.ItemStack[] hotbar, org.bukkit.inventory.ItemStack[] pack) throws java.io.IOException {        if (name == null || !name.matches("[A-Za-z0-9_-]{1,32}"))
             throw new IllegalArgumentException("kit name must use 1..32 letters, digits, underscores, or hyphens");
         loadouts.require(sourceName);
         if (hasKit(name)) throw new IllegalArgumentException("kit already exists: " + name);
@@ -2275,8 +2277,7 @@ public final class NpcRuntime {
     }
 
     private static void writeKitItems(org.bukkit.configuration.file.YamlConfiguration yaml, String base,
-                                      org.bukkit.inventory.ItemStack[] armor,
-                                      org.bukkit.inventory.ItemStack[] hotbar) {
+                                      org.bukkit.inventory.ItemStack[] armor,                                      org.bukkit.inventory.ItemStack[] hotbar) {
         String[] armorNames = {"helmet", "chestplate", "leggings", "boots"};
         for (int i = 0; i < armorNames.length; i++) yaml.set(base + ".armor." + armorNames[i], KitYamlStore.serializeItem(armor[i]));
         yaml.set(base + ".offhand", KitYamlStore.serializeItem(armor[4]));
@@ -2341,8 +2342,7 @@ public final class NpcRuntime {
         catch (IllegalArgumentException missing) { selectedKitId = loadouts.defaultKitId(); }
     }
     public double spawnRadius() { return spawnRadius; }
-    void scheduleTemporaryBlockRollback(Location location, org.bukkit.Material original, org.bukkit.Material placed,
-                                        int delayTicks) {
+    public void scheduleTemporaryBlockRollback(Location location, org.bukkit.Material original, org.bukkit.Material placed,                                        int delayTicks) {
         int worldIndex = terrain.worldIndexFor(location.getWorld());
         temporaryBlocks.schedule(worldIndex, location.getBlockX(), location.getBlockY(), location.getBlockZ(),
                 (short) original.ordinal(), (short) placed.ordinal(), (int) tick, delayTicks);
@@ -2548,6 +2548,7 @@ public final class NpcRuntime {
                 viewerStates[v] = null;
                 viewerSchedulers[v] = null;
                 sentX[v] = sentY[v] = sentZ[v] = null;
+                lastExactTick[v] = null;
             }
         }
         tick++;
@@ -2595,6 +2596,7 @@ public final class NpcRuntime {
                 if (offhandLook(a, slot) != 0) send(viewer, offhandPacket(a, slot));
             }
             sentX[viewerIndex][slot] = a.x[slot]; sentY[viewerIndex][slot] = a.y[slot]; sentZ[viewerIndex][slot] = a.z[slot];
+            lastExactTick[viewerIndex][slot] = tick;
         }
         if (state.spawnCount > 0) {
             if (!viewerTeamReady[viewerIndex]) {
@@ -2631,7 +2633,7 @@ public final class NpcRuntime {
             int dy = RelativeMoveDelta.encode(a.y[slot], sentY[viewerIndex], slot);
             int dz = RelativeMoveDelta.encode(a.z[slot], sentZ[viewerIndex], slot);
             if (Math.abs(dx) > Short.MAX_VALUE || Math.abs(dy) > Short.MAX_VALUE || Math.abs(dz) > Short.MAX_VALUE
-                    || ViewerResync.due(tick, slot, resyncTicks)) {
+                    || ViewerResync.due(tick, lastExactTick[viewerIndex][slot], resyncTicks)) {
                 sendExactPosition(viewerIndex, viewer, a, slot);
             } else {
                 send(viewer, packets.move(a.entityId[slot], (short) dx, (short) dy, (short) dz,
@@ -2672,6 +2674,7 @@ public final class NpcRuntime {
                 new net.minecraft.world.entity.PositionMoveRotation(new Vec3(a.x[slot], a.y[slot], a.z[slot]), Vec3.ZERO,
                         a.yaw[slot], a.pitch[slot]), java.util.Set.of(), (a.flags[slot] & CrowdState.GROUNDED) != 0));
         sentX[viewerIndex][slot] = a.x[slot]; sentY[viewerIndex][slot] = a.y[slot]; sentZ[viewerIndex][slot] = a.z[slot];
+        lastExactTick[viewerIndex][slot] = tick;
     }
 
     private static final double MELEE_LIMIT = 6.5;
@@ -3101,6 +3104,12 @@ public final class NpcRuntime {
     private void resetViewerState(int index) {
         ViewerState state = viewerStates[index];
         if (state == null) return;
+        Player viewer = viewers[index];
+        if (viewer != null && viewer.isOnline() && state.visibleCount > 0) {
+            int[] ids = new int[state.visibleCount];
+            for (int i = 0; i < state.visibleCount; i++) ids[i] = state.visibleEntityId(i);
+            send(viewer, new net.minecraft.network.protocol.game.ClientboundRemoveEntitiesPacket(ids));
+        }
         state.publishEmpty();
         java.util.Arrays.fill(state.lastSentTick, Long.MIN_VALUE);
         java.util.Arrays.fill(state.lastHotbar, (byte) -1);
@@ -3118,6 +3127,8 @@ public final class NpcRuntime {
         sentX[index] = new double[capacity];
         sentY[index] = new double[capacity];
         sentZ[index] = new double[capacity];
+        lastExactTick[index] = new long[capacity];
+        java.util.Arrays.fill(lastExactTick[index], Long.MIN_VALUE);
     }
     private int viewerIndex(Player player, boolean create) { for (int i = 0; i < MAX_VIEWERS; i++) if (viewers[i] == player) return i; return -1; }
     private static UUID profileId(int slot) { return new UUID(0x43524f57444e5043L, slot + 1L); }
@@ -3144,8 +3155,7 @@ public final class NpcRuntime {
         }
     }
 
-    void setTiers(String text) {
-        if (text == null || text.isBlank()) {
+    public void setTiers(String text) {        if (text == null || text.isBlank()) {
             tierMix = configuredMix("skill.tiers", DEFAULT_TIERS);
             nullTierMix = configuredMix("skill.null-tiers", DEFAULT_NULL_TIERS);
         } else {
@@ -3153,8 +3163,7 @@ public final class NpcRuntime {
         }
     }
 
-    String tierSummary() {
-        CrowdState state = arena.current();
+    public String tierSummary() {        CrowdState state = arena.current();
         int[] counts = new int[SkillTier.values().length];
         for (int slot = 0; slot < spawner.activeCount(); slot++) {
             if ((state.flags[slot] & (CrowdState.ACTIVE | CrowdState.DEAD)) != CrowdState.ACTIVE) continue;
