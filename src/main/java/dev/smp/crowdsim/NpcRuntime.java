@@ -139,7 +139,7 @@ public final class NpcRuntime {
     private final Component[] killerNames, weaponNames, creditNames;
     private final long[] creditTick;
     private final int[] creditSlot, creditEntity;
-    private final boolean[] burningSent;
+    private final byte[] sharedFlagsSent;
     private final EnvironmentSampler environment = new EnvironmentSampler();
     private final ServerLevel[] levels = new ServerLevel[64];
     private final PlayerMelee melee = new PlayerMelee(this);
@@ -254,7 +254,7 @@ public final class NpcRuntime {
         creditSlot = new int[capacity];
         creditEntity = new int[capacity];
         java.util.Arrays.fill(creditSlot, -1);
-        burningSent = new boolean[capacity];
+        sharedFlagsSent = new byte[capacity];
 
         tierMix = configuredMix("skill.tiers", DEFAULT_TIERS);
         nullTierMix = configuredMix("skill.null-tiers", DEFAULT_NULL_TIERS);
@@ -382,6 +382,26 @@ public final class NpcRuntime {
         if ((events & NpcDamage.EVENT_WEB) != 0) layWeb(state, slot);
         if ((events & NpcDamage.EVENT_DIG) != 0) digBlock(state, slot);
         if ((events & NpcDamage.EVENT_PILLAR) != 0) placePillar(state, slot);
+        if ((events & (NpcDamage.EVENT_CRIT | NpcDamage.EVENT_SWEEP)) != 0) {
+            org.bukkit.World world = terrain.worldAt(state.worldIndex[slot]);
+            if (world != null) {
+                double yawRad = Math.toRadians(state.yaw[slot]);
+                if ((events & NpcDamage.EVENT_CRIT) != 0) {
+                    org.bukkit.Location hitAt = new org.bukkit.Location(world,
+                            state.x[slot] - Math.sin(yawRad) * 1.4, state.y[slot] + 1.1,
+                            state.z[slot] + Math.cos(yawRad) * 1.4);
+                    world.playSound(hitAt, org.bukkit.Sound.ENTITY_PLAYER_ATTACK_CRIT, 0.8f, 1.0f);
+                    world.spawnParticle(org.bukkit.Particle.CRIT, hitAt, 10, 0.25, 0.35, 0.25, 0.15);
+                }
+                if ((events & NpcDamage.EVENT_SWEEP) != 0) {
+                    org.bukkit.Location sweepAt = new org.bukkit.Location(world,
+                            state.x[slot] - Math.sin(yawRad), state.y[slot] + 1.1,
+                            state.z[slot] + Math.cos(yawRad));
+                    world.playSound(sweepAt, org.bukkit.Sound.ENTITY_PLAYER_ATTACK_SWEEP, 0.8f, 1.0f);
+                    world.spawnParticle(org.bukkit.Particle.SWEEP_ATTACK, sweepAt, 1, 0.0, 0.0, 0.0, 0.0);
+                }
+            }
+        }
         if ((events & (NpcDamage.EVENT_WIND | NpcDamage.EVENT_SMASH)) != 0) {
             org.bukkit.World world = terrain.worldAt(state.worldIndex[slot]);
             if (world != null) {
@@ -1144,7 +1164,7 @@ public final class NpcRuntime {
         int id = state.entityId[slot];
         killerNames[slot] = weaponNames[slot] = creditNames[slot] = null;
         creditSlot[slot] = -1;
-        burningSent[slot] = false;
+        sharedFlagsSent[slot] = 0;
         LoadoutRegistry.Kit kit = actorKits[slot];
         if (kit == null || actorLoadoutPackets[slot] == null) return;
         applyKitStats(state, slot, kit);
@@ -1211,14 +1231,19 @@ public final class NpcRuntime {
     }
 
     private void syncBurning(CrowdState state, int slot) {
+        if (gliding.get(slot)) return;
         boolean burning = state.fireTicks[slot] > 0;
-        if (burning == burningSent[slot]) return;
-        burningSent[slot] = burning;
+        boolean crouching = (state.flags[slot] & CrowdState.CROUCHING) != 0;
+        boolean sprinting = (state.flags[slot] & CrowdState.SPRINTING) != 0;
+        byte mask = (byte) ((burning ? 0x01 : 0) | (crouching ? 0x02 : 0) | (sprinting ? 0x08 : 0));
+        if (mask == sharedFlagsSent[slot]) return;
+        sharedFlagsSent[slot] = mask;
         int id = state.entityId[slot];
         for (int v = 0; v < MAX_VIEWERS; v++) {
             Player viewer = viewers[v];
             if (viewer != null && viewer.isOnline() && viewerStates[v] != null
-                    && viewerStates[v].isVisible(slot, id)) send(viewer, packets.burning(id, burning));
+                    && viewerStates[v].isVisible(slot, id))
+                send(viewer, packets.sharedFlags(id, burning, crouching, sprinting));
         }
     }
 
@@ -1374,7 +1399,7 @@ public final class NpcRuntime {
             waterMlgEmptySlot[slot] = -1;
             killerNames[slot] = weaponNames[slot] = creditNames[slot] = null;
             creditSlot[slot] = -1;
-            burningSent[slot] = false;
+            sharedFlagsSent[slot] = 0;
             state.entityId[slot] = VirtualEntityIds.encode(spawnEpoch, slot, capacity);
             state.role[slot] = NpcRoleRules.assign(state.personalityGenome[slot], pvp || neutral, slot);
             LoadoutRegistry.Kit kit = explicitKit != null ? explicitKit
@@ -2240,6 +2265,7 @@ public final class NpcRuntime {
             state.weaponCritBonusByHotbar[base + hotbar] = kit.critBonus(hotbar);
             state.fireAspectByHotbar[base + hotbar] = (byte) kit.fireAspectLevel(hotbar);
             state.knockbackByHotbar[base + hotbar] = (byte) kit.knockbackLevel(hotbar);
+            state.sweepingEdgeByHotbar[base + hotbar] = (byte) kit.sweepingEdgeLevel(hotbar);
             state.weaponKindByHotbar[base + hotbar] = kit.hotbarItemKind(hotbar);
         }
 
@@ -2428,7 +2454,7 @@ public final class NpcRuntime {
         java.util.Arrays.fill(weaponNames, null);
         java.util.Arrays.fill(creditNames, null);
         java.util.Arrays.fill(creditSlot, -1);
-        java.util.Arrays.fill(burningSent, false);
+        java.util.Arrays.fill(sharedFlagsSent, (byte) 0);
         names.clear();
     }
 
@@ -2689,7 +2715,11 @@ public final class NpcRuntime {
             for (Packet<?> packet : spawn) send(viewer, packet);
             boolean fallen = (a.flags[slot] & CrowdState.DEAD) != 0;
             if (fallen) send(viewer, packets.deathPose(id));
-            if (a.fireTicks[slot] > 0) send(viewer, packets.burning(id, true));
+            boolean burning = a.fireTicks[slot] > 0;
+            boolean sprinting = (a.flags[slot] & CrowdState.SPRINTING) != 0;
+            if (burning || crouching || sprinting) {
+                send(viewer, packets.sharedFlags(id, burning, crouching, sprinting));
+            }
             if (!fallen || !dropsKit(a, slot)) {
                 send(viewer, actorLoadoutPackets[slot].initialEquipment());
                 if (offhandLook(a, slot) != 0) send(viewer, offhandPacket(a, slot));
@@ -2863,18 +2893,25 @@ public final class NpcRuntime {
                 if (target.level() instanceof ServerLevel level) {
                     int hotbar = state.hotbarSlot[i] & 0xff;
                     int weaponIndex = i * CrowdState.HOTBAR_SIZE + hotbar;
+                    boolean isCrit = CombatGenomeRules.isFallingStrike(state, i);
+                    boolean isCharged = CombatGenomeRules.isChargedSwing(state, i);
+                    boolean isSprinting = (state.flags[i] & CrowdState.SPRINTING) != 0;
+                    boolean isGrounded = (state.flags[i] & CrowdState.GROUNDED) != 0;
+                    boolean isSweep = !isCrit && !isSprinting && isGrounded && isCharged
+                            && state.weaponKindByHotbar[weaponIndex] == ItemKinds.SWORD;
 
                     DamageSource source = new DamageSource(level.registryAccess().lookupOrThrow(Registries.DAMAGE_TYPE)
                             .getOrThrow(DamageTypes.PLAYER_ATTACK), new Vec3(state.x[i], state.y[i] + 1.0, state.z[i]))
                             .knownCause(org.bukkit.event.entity.EntityDamageEvent.DamageCause.ENTITY_ATTACK);
                     boolean blocking = target.isBlocking();
                     attackingSlot = i;
+                    float blow = CombatGenomeRules.swingDamage(state, i);
                     boolean hurt;
                     try {
-                        float blow = CombatGenomeRules.swingDamage(state, i);
+                        float applied = blow;
                         if (maceBreach > 0 && state.weaponKindByHotbar[weaponIndex] == ItemKinds.MACE)
-                            blow *= breachBoost(target, source, blow, maceBreach);
-                        hurt = target.hurtServer(level, source, blow);
+                            applied *= breachBoost(target, source, applied, maceBreach);
+                        hurt = target.hurtServer(level, source, applied);
                     } finally {
                         attackingSlot = -1;
                     }
@@ -2888,12 +2925,42 @@ public final class NpcRuntime {
                     }
                     thorns(target, i);
 
-                    float extra = CombatHitRules.extraKnockback((state.flags[i] & CrowdState.SPRINTING) != 0
-                            && CombatGenomeRules.isChargedSwing(state, i),
+                    int fireAspect = state.fireAspectByHotbar[weaponIndex] & 0xff;
+                    if (fireAspect > 0) target.igniteForSeconds(fireAspect * 4.0f);
+
+                    org.bukkit.World bukkitWorld = player.getWorld();
+                    double yawRad = Math.toRadians(state.yaw[i]);
+                    if (isCrit) {
+                        bukkitWorld.playSound(player.getLocation(), org.bukkit.Sound.ENTITY_PLAYER_ATTACK_CRIT, 1.0f, 1.0f);
+                        bukkitWorld.spawnParticle(org.bukkit.Particle.CRIT,
+                                target.getX(), target.getY() + 1.0, target.getZ(), 14, 0.25, 0.4, 0.25, 0.18);
+                    }
+                    if (isSprinting && isCharged) {
+                        bukkitWorld.playSound(player.getLocation(), org.bukkit.Sound.ENTITY_PLAYER_ATTACK_KNOCKBACK, 1.0f, 1.0f);
+                    }
+                    if (isSweep) {
+                        org.bukkit.Location sweepPos = new org.bukkit.Location(bukkitWorld,
+                                state.x[i] - Math.sin(yawRad), state.y[i] + 1.1, state.z[i] + Math.cos(yawRad));
+                        bukkitWorld.playSound(sweepPos, org.bukkit.Sound.ENTITY_PLAYER_ATTACK_SWEEP, 1.0f, 1.0f);
+                        bukkitWorld.spawnParticle(org.bukkit.Particle.SWEEP_ATTACK, sweepPos, 1, 0.0, 0.0, 0.0, 0.0);
+                        int sweepLvl = state.sweepingEdgeByHotbar[weaponIndex] & 0xff;
+                        float sweepDmg = 1.0f + blow * (sweepLvl > 0 ? sweepLvl / (sweepLvl + 1.0f) : 0.0f);
+                        for (int other = 0; other < spawner.activeCount(); other++) {
+                            if (other == i || state.worldIndex[other] != state.worldIndex[i]
+                                    || !CombatRules.canAttack(state, i, other)) continue;
+                            double sdx = state.x[other] - target.getX(), sdz = state.z[other] - target.getZ();
+                            if (sdx * sdx + sdz * sdz > 1.0 || Math.abs(state.y[other] - target.getY()) > 1.0) continue;
+                            if (!CombatHitRules.withinReach(eyeX, eyeY, eyeZ, state.x[other], state.y[other], state.z[other], VANILLA_ATTACK_REACH)) continue;
+                            if (!hasClearRay(bukkitWorld, eyeX, eyeY, eyeZ, state.x[other], state.y[other] + 1.0, state.z[other])) continue;
+                            CombatRules.meleeHit(state, other, DamageKind.PLAYER_ATTACK, sweepDmg, i,
+                                    state.x[i], state.z[i], state.yaw[i], 0.0f, 0);
+                        }
+                    }
+
+                    float extra = CombatHitRules.extraKnockback(isSprinting && isCharged,
                             state.knockbackByHotbar[weaponIndex] & 0xff);
                     if (extra > 0.0f) {
-                        double yaw = Math.toRadians(state.yaw[i]);
-                        target.knockback(extra, Math.sin(yaw), -Math.cos(yaw), source, 0.0f);
+                        target.knockback(extra, Math.sin(yawRad), -Math.cos(yawRad), source, 0.0f);
                         state.flags[i] &= ~CrowdState.SPRINTING;
                     }
                 }

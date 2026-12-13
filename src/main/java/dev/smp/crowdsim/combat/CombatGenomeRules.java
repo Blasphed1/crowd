@@ -50,13 +50,18 @@ public final class CombatGenomeRules {
     }
 
     public static float swingDamage(CrowdState state, int actor) {
-        float damage = (state.attackDamage[actor] > 0.0f ? state.attackDamage[actor] : 4.0f)
-                + (state.strengthTicks[actor] > 0 ? 3.0f : 0.0f);
-        float charge = swingCharge(state, actor);
-        if (charge <= 0.9f) return damage * (0.2f + 0.8f * charge * charge);
-        if (!isFallingStrike(state, actor)) return damage;
         int weapon = actor * CrowdState.HOTBAR_SIZE + (state.hotbarSlot[actor] & 0xff);
-        return damage + (state.loadoutId[actor] >= 0 ? state.weaponCritBonusByHotbar[weapon] : damage * 0.5f);
+        float base = state.loadoutId[actor] >= 0
+                ? state.weaponDamageByHotbar[weapon]
+                : (state.attackDamage[actor] > 0.0f ? state.attackDamage[actor] : 1.0f);
+        float strengthBonus = state.strengthTicks[actor] > 0 ? 3.0f : 0.0f;
+        float raw = base + strengthBonus;
+        float charge = swingCharge(state, actor);
+        if (charge <= 0.9f) return raw * (0.2f + 0.8f * charge * charge);
+        if (!isFallingStrike(state, actor)) return raw;
+        float critExtra = (state.loadoutId[actor] >= 0 ? state.weaponCritBonusByHotbar[weapon] : base * 0.5f)
+                + strengthBonus * 0.5f;
+        return raw + critExtra;
     }
 
     public static void equipTotems(CrowdState state, int actor, boolean offhandTotem, int hotbarTotems) {        boolean drawn = !offhandTotem && hotbarTotems > 0;

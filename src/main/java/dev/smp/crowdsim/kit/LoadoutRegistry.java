@@ -166,22 +166,24 @@ public final class LoadoutRegistry {
         short[] cooldown = new short[HOTBAR_SIZE];
         byte[] fireAspect = new byte[HOTBAR_SIZE];
         byte[] knockback = new byte[HOTBAR_SIZE];
+        byte[] sweepingEdge = new byte[HOTBAR_SIZE];
         for (int i = 0; i < HOTBAR_SIZE; i++) {
             ItemAttributeModifiers attributes = hotbar[i].getOrDefault(DataComponents.ATTRIBUTE_MODIFIERS, ItemAttributeModifiers.EMPTY);
             double attackDamage = attributes.compute(Attributes.ATTACK_DAMAGE, 1.0, EquipmentSlot.MAINHAND);
             double attackSpeed = attributes.compute(Attributes.ATTACK_SPEED, 4.0, EquipmentSlot.MAINHAND);
-            ItemDefinition item = definition.hotbar[i];
             int sharpness = enchantLevel(hotbar[i], "sharpness");
             damage[i] = WeaponStats.damage(attackDamage, sharpness);
             critBonus[i] = (float) attackDamage * 0.5f;
             cooldown[i] = (short) WeaponStats.cooldownTicks(attackSpeed);
             fireAspect[i] = (byte) Math.min(255, enchantLevel(hotbar[i], "fire_aspect"));
             knockback[i] = (byte) Math.min(255, enchantLevel(hotbar[i], "knockback"));
+            sweepingEdge[i] = (byte) Math.min(255, enchantLevel(hotbar[i], "sweeping_edge"));
         }
         Kit kit = new Kit(definition.name, armor, hotbar, definition.skinTexture, definition.skinSignature,
                 definition.weight, armorPoints, toughness, Math.min(20.0f, protection),
                 Math.min(1.0f, knockbackResistance), damage, cooldown, fireAspect, knockback);
         kit.critBonus = critBonus;
+        kit.sweepingEdgeLevel = sweepingEdge;
         kit.fireEpf = fireEpf;
         kit.blastEpf = blastEpf;
         kit.projectileEpf = projectileEpf;
@@ -422,6 +424,7 @@ public final class LoadoutRegistry {
         private final float armorPoints, armorToughness, protectionEpf, knockbackResistance;
         private final float[] attackDamage;
         private float[] critBonus;
+        private byte[] sweepingEdgeLevel = new byte[HOTBAR_SIZE];
         private final short[] attackCooldownTicks;
         private final byte[] fireAspectLevel, knockbackLevel;
         private final byte[] hotbarItemKinds;
@@ -468,5 +471,6 @@ public final class LoadoutRegistry {
         public int attackCooldownTicks(int hotbarSlot) { return attackCooldownTicks[hotbarSlot]; }
         public int fireAspectLevel(int hotbarSlot) { return fireAspectLevel[hotbarSlot] & 0xff; }
         public int knockbackLevel(int hotbarSlot) { return knockbackLevel[hotbarSlot] & 0xff; }
+        public int sweepingEdgeLevel(int hotbarSlot) { return sweepingEdgeLevel[hotbarSlot] & 0xff; }
     }
 }

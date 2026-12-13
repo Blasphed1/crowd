@@ -133,9 +133,14 @@ public final class NmsPacketFactory {
                 SynchedEntityData.DataValue.create(HEALTH, 0.0f)));
     }
 
-    public Packet<?> burning(int entityId, boolean onFire) {
+    public Packet<?> sharedFlags(int entityId, boolean onFire, boolean crouching, boolean sprinting) {
+        byte flags = (byte) ((onFire ? 0x01 : 0) | (crouching ? 0x02 : 0) | (sprinting ? 0x08 : 0));
         return new ClientboundSetEntityDataPacket(entityId, List.of(
-                SynchedEntityData.DataValue.create(SHARED_FLAGS, (byte) (onFire ? 1 : 0))));
+                SynchedEntityData.DataValue.create(SHARED_FLAGS, flags)));
+    }
+
+    public Packet<?> burning(int entityId, boolean onFire) {
+        return sharedFlags(entityId, onFire, false, false);
     }
 
     public Packet<?> offhand(int entityId, net.minecraft.world.item.ItemStack stack) {

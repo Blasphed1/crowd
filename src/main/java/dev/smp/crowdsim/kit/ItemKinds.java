@@ -23,11 +23,14 @@ public final class ItemKinds {
     public static final byte BLOCK = 15;
     public static final byte EMPTY_BUCKET = 16;
     public static final byte SPEAR = 17;
+    public static final byte SWORD = 18;
 
     private ItemKinds() { }
 
     public static byte classify(ItemStack stack) {
         if (stack == null || stack.isEmpty()) return OTHER;
+        if (stack.is(Items.WOODEN_SWORD) || stack.is(Items.STONE_SWORD) || stack.is(Items.IRON_SWORD)
+                || stack.is(Items.GOLDEN_SWORD) || stack.is(Items.DIAMOND_SWORD) || stack.is(Items.NETHERITE_SWORD)) return SWORD;
         if (stack.is(Items.WOODEN_AXE) || stack.is(Items.STONE_AXE) || stack.is(Items.IRON_AXE)
                 || stack.is(Items.GOLDEN_AXE) || stack.is(Items.DIAMOND_AXE) || stack.is(Items.NETHERITE_AXE)) return AXE;
         if (stack.is(Items.GOLDEN_APPLE) || stack.is(Items.ENCHANTED_GOLDEN_APPLE) || stack.is(Items.BREAD)

@@ -133,6 +133,7 @@ public final class CrowdState {
     public final float[] weaponCritBonusByHotbar;
     public final byte[] fireAspectByHotbar;
     public final byte[] knockbackByHotbar;
+    public final byte[] sweepingEdgeByHotbar;
     public final byte[] weaponKindByHotbar;
     public final short[] attackCooldownPeriod;
     public final byte[] strafeSide;
@@ -379,6 +380,7 @@ public final class CrowdState {
         weaponCritBonusByHotbar = new float[paddedCapacity * HOTBAR_SIZE];
         fireAspectByHotbar = new byte[paddedCapacity * HOTBAR_SIZE];
         knockbackByHotbar = new byte[paddedCapacity * HOTBAR_SIZE];
+        sweepingEdgeByHotbar = new byte[paddedCapacity * HOTBAR_SIZE];
         weaponKindByHotbar = new byte[paddedCapacity * HOTBAR_SIZE];
         strafeSide = new byte[paddedCapacity];
         team = new short[paddedCapacity];
@@ -608,6 +610,7 @@ public final class CrowdState {
         System.arraycopy(source.weaponCritBonusByHotbar, 0, weaponCritBonusByHotbar, 0, weaponCritBonusByHotbar.length / paddedCapacity * used);
         System.arraycopy(source.fireAspectByHotbar, 0, fireAspectByHotbar, 0, fireAspectByHotbar.length / paddedCapacity * used);
         System.arraycopy(source.knockbackByHotbar, 0, knockbackByHotbar, 0, knockbackByHotbar.length / paddedCapacity * used);
+        System.arraycopy(source.sweepingEdgeByHotbar, 0, sweepingEdgeByHotbar, 0, sweepingEdgeByHotbar.length / paddedCapacity * used);
         System.arraycopy(source.weaponKindByHotbar, 0, weaponKindByHotbar, 0, weaponKindByHotbar.length / paddedCapacity * used);
         System.arraycopy(source.strafeSide, 0, strafeSide, 0, used);
         System.arraycopy(source.team, 0, team, 0, used);

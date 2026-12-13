@@ -8,17 +8,18 @@ public final class FighterBrain {
 
     public static final int AXE_DRAW_TICKS = 5;
     private static final int SHIELD_RELEASE_TICKS = 3;
-    private static final int FACING_DEGREES = 60;
+    private static final int FACING_DEGREES = 30;
 
     private FighterBrain() { }
 
-    public static int meleeSlot(CrowdState state, int actor) {        int base = actor * CrowdState.HOTBAR_SIZE;
-        int best = 0;
+    public static int meleeSlot(CrowdState state, int actor) {
+        int base = actor * CrowdState.HOTBAR_SIZE;
+        int best = -1;
         float bestRate = 0.0f;
         for (int slot = 0; slot < CrowdState.HOTBAR_SIZE; slot++) {
             byte kind = state.weaponKindByHotbar[base + slot];
-            if (kind != ItemKinds.OTHER && kind != ItemKinds.AXE && kind != ItemKinds.TRIDENT
-                    && kind != ItemKinds.MACE) continue;
+            if (kind != ItemKinds.SWORD && kind != ItemKinds.AXE && kind != ItemKinds.TRIDENT
+                    && kind != ItemKinds.MACE && kind != ItemKinds.SPEAR) continue;
             float rate = state.weaponDamageByHotbar[base + slot]
                     / Math.max(1, state.weaponCooldownByHotbar[base + slot]);
             if (rate > bestRate) {
@@ -26,7 +27,7 @@ public final class FighterBrain {
                 bestRate = rate;
             }
         }
-        return best;
+        return best >= 0 ? best : 0;
     }
 
     public static boolean canBlock(CrowdState state, int actor) {        return state.hasShield[actor] != 0 && state.shieldDisabledTicks[actor] == 0
