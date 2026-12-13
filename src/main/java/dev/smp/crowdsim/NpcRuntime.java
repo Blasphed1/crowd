@@ -715,20 +715,22 @@ public final class NpcRuntime {
         handsToRestore.add(new long[] {slot, state.entityId[slot], tick + 12});
     }
 
+    private static boolean aabbOverlapsBlock(double ex, double ey, double ez, int bx, int by, int bz) {
+        return ex + 0.3 > bx && ex - 0.3 < bx + 1.0
+                && ey + 1.8 > by && ey < by + 1.0
+                && ez + 0.3 > bz && ez - 0.3 < bz + 1.0;
+    }
+
     private boolean someoneIn(CrowdState state, int placer, org.bukkit.World world, int x, int y, int z) {
-        int worldIndex = state.worldIndex[placer];
+        int worldIndex = placer >= 0 ? state.worldIndex[placer] : terrain.worldIndexFor(world);
         for (int i = 0; i < spawner.activeCount(); i++) {
-            if (i == placer || (state.flags[i] & (CrowdState.ACTIVE | CrowdState.DEAD)) != CrowdState.ACTIVE
+            if ((state.flags[i] & (CrowdState.ACTIVE | CrowdState.DEAD)) != CrowdState.ACTIVE
                     || state.worldIndex[i] != worldIndex) continue;
-            if ((int) Math.floor(state.x[i]) != x || (int) Math.floor(state.z[i]) != z) continue;
-            int feet = (int) Math.floor(state.y[i] + 0.05);
-            if (feet == y || feet + 1 == y) return true;
+            if (aabbOverlapsBlock(state.x[i], state.y[i], state.z[i], x, y, z)) return true;
         }
         for (Player player : world.getPlayers()) {
             org.bukkit.Location at = player.getLocation();
-            if (at.getBlockX() != x || at.getBlockZ() != z) continue;
-            int feet = at.getBlockY();
-            if (feet == y || feet + 1 == y) return true;
+            if (aabbOverlapsBlock(at.getX(), at.getY(), at.getZ(), x, y, z)) return true;
         }
         return false;
     }
@@ -1139,7 +1141,7 @@ public final class NpcRuntime {
         int x = (int) Math.floor(crystal.x), y = (int) Math.floor(crystal.y), z = (int) Math.floor(crystal.z);
         if (!canPlaceBlockAt(state, slot, world, x, y, z, true)) return;
         org.bukkit.block.Block block = world.getBlockAt(x, y, z);
-        if (!block.getType().isAir()) return;
+        if (!block.getType().isAir() || someoneIn(state, -1, world, x, y, z)) return;
         temporaryBlocks.schedule(crystal.worldIndex, x, y, z, (short) block.getType().ordinal(),
                 (short) base(crystal).ordinal(), (int) tick, CRYSTAL_OBSIDIAN_TICKS);
         block.setType(base(crystal), false);

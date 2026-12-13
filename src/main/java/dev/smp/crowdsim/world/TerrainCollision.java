@@ -7,7 +7,7 @@ public final class TerrainCollision {
     private static final double EPSILON = 1.0e-7;
     private static final double STEP_HEIGHT = 0.6;
     private static final double GRAVITY = 32.0;
-    private static final double JUMP_SPEED = 8.4;
+    private static final double JUMP_SPEED = 8.6;
     private static final double CLIMB_SPEED = 6.0;
     private static final double TERMINAL_SPEED = 40.0;
     private static final double MAX_SUBSTEP = 0.15;
@@ -48,6 +48,15 @@ public final class TerrainCollision {
                 verticalVelocity = Math.max(-2.5, verticalVelocity - (GRAVITY * 0.25) * frame);
             } else {
                 verticalVelocity = Math.max(-TERMINAL_SPEED, verticalVelocity - GRAVITY * frame);
+            }
+        }
+
+        if (verticalVelocity > 0.0) {
+            double nextY = y + verticalVelocity * frame;
+            if (world != null && collides(world, x, nextY, z)) {
+                verticalVelocity = 0.0;
+            } else {
+                y = nextY;
             }
         }
 
@@ -98,14 +107,7 @@ public final class TerrainCollision {
             grounded = false;
         }
 
-        if (verticalVelocity > 0.0) {
-            double nextY = y + verticalVelocity * frame;
-            if (world != null && collides(world, x, nextY, z)) {
-                verticalVelocity = 0.0;
-            } else {
-                y = nextY;
-            }
-        } else if (verticalVelocity < 0.0) {
+        if (verticalVelocity < 0.0) {
             double nextY = y + verticalVelocity * frame;
             double landing = findSupport(world, x, y, z, nextY - 0.02, y + 0.02);
             if (landing != Double.NEGATIVE_INFINITY) {

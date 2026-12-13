@@ -1371,19 +1371,22 @@ public final class HumanMovementKernel {
 
             boolean horizBlocked = (Math.abs(steeringVx) > 0.4f && out.vx[actor] == 0.0f)
                     || (Math.abs(steeringVz) > 0.4f && out.vz[actor] == 0.0f);
-            boolean stopped = aware && noSlowdown && horizBlocked;
+            boolean canJumpLedge = horizBlocked && canJumpOverLedge(collision, out.x[actor], out.y[actor], out.z[actor],
+                    steeringVx, steeringVz);
+            boolean stopped = aware && noSlowdown && horizBlocked && !canJumpLedge;
             int feetX = floorBlock(out.x[actor]), feetY = floorBlock(out.y[actor]), feetZ = floorBlock(out.z[actor]);
-            boolean canPillarUp = aware && noSlowdown && (horizBlocked || in.pillarTimer[actor] > 0)
-                    && foundTargetY > in.y[actor] + 1.1 && collision != null
+            boolean canPillarUp = stopped && foundTargetY > in.y[actor] + 1.4 && collision != null
                     && collision.isSolid(feetX, feetY - 1, feetZ)
                     && !collision.isSolid(feetX, feetY + 2, feetZ)
                     && in.blocksUsed[actor] < allowance(in, actor, Byte.MAX_VALUE, in.blocksCarried);
             if (canPillarUp || in.pillarTimer[actor] > 0) {
                 out.digTimer[actor] = 0;
                 pillar(in, out, actor, collision, canPillarUp);
-            } else {
+            } else if (!canJumpLedge) {
                 dig(in, out, actor, collision, stopped, aware ? Math.sqrt((foundTargetX - in.x[actor]) * (foundTargetX - in.x[actor])
                         + (foundTargetZ - in.z[actor]) * (foundTargetZ - in.z[actor])) : 0.0);
+            } else {
+                out.digTimer[actor] = 0;
             }
             if (horizBlocked && (out.flags[actor] & CrowdState.GROUNDED) != 0 && collision != null
                     && !TerrainCollision.collidesBox(collision, out.x[actor], out.y[actor] + 1.05, out.z[actor])) {
@@ -1691,6 +1694,16 @@ public final class HumanMovementKernel {
         return false;
     }
 
+    private static boolean canJumpOverLedge(CollisionWorldCache collision, double x, double y, double z,
+                                            float vx, float vz) {
+        if (collision == null) return false;
+        double speed = Math.hypot(vx, vz);
+        if (speed < 0.2) return false;
+        double stepY = Math.floor(y + 0.05) + 1.05;
+        return !TerrainCollision.collidesBox(collision, x, stepY, z)
+                && !TerrainCollision.collidesBox(collision, x + vx / speed * 0.55, stepY, z + vz / speed * 0.55);
+    }
+
     private void pillar(CrowdState in, CrowdState out, int actor, CollisionWorldCache collision, boolean stopped) {
         int timer = in.pillarTimer[actor];
         if (timer > 0) {
@@ -1698,7 +1711,7 @@ public final class HumanMovementKernel {
 
             out.x[actor] = in.x[actor];
             out.z[actor] = in.z[actor];
-            if (timer == 1 && out.y[actor] >= in.pillarY[actor] + 0.7) {
+            if (timer == 1 && out.y[actor] >= in.pillarY[actor] + 0.9) {
                 out.blocksUsed[actor]++;
                 out.damageEvents[actor] |= NpcDamage.EVENT_PILLAR;
             }
