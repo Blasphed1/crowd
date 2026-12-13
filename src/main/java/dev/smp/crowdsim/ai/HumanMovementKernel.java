@@ -1394,7 +1394,19 @@ public final class HumanMovementKernel {
             trackFall(collision, in, out, actor);
         }
 
-        double meleeReach = Math.min(3.0, reach);
+        double targetApproach = 0.0;
+        boolean targetAirborne = false;
+        if (hasCombatTarget && distance > 1.0e-4) {
+            targetApproach = -(targetVx * dx + targetVz * dz) / distance;
+            if (foundTargetSlot >= 0) {
+                targetAirborne = (in.flags[foundTargetSlot] & CrowdState.GROUNDED) == 0;
+            } else {
+                targetAirborne = targetY > in.y[actor] + 0.15 || in.seenY[actor] > foundTargetY + 0.05;
+            }
+        }
+        long swingSeed = in.entityId[actor] * 31L + (in.swings[actor] & 0xff);
+        double meleeReach = Math.min(3.0,
+                CombatHitRules.effectiveMeleeReach(targetApproach, targetAirborne, swingSeed));
         boolean grounded = (out.flags[actor] & CrowdState.GROUNDED) != 0;
         boolean knocked = out.knockbackTicks[actor] > 0;
 
@@ -2168,8 +2180,16 @@ public final class HumanMovementKernel {
             if (target < 0 || target >= activeCount || !CombatRules.canAttack(current, attacker, target)) {
                 continue;
             }
+            double tdx = current.x[target] - current.x[attacker];
+            double tdz = current.z[target] - current.z[attacker];
+            double tdist = Math.hypot(tdx, tdz);
+            double tvx = current.vx[target] / 20.0, tvz = current.vz[target] / 20.0;
+            double approach = tdist > 1.0e-4 ? -(tvx * tdx + tvz * tdz) / tdist : 0.0;
+            boolean airborne = (current.flags[target] & CrowdState.GROUNDED) == 0;
+            double attackReach = CombatHitRules.effectiveMeleeReach(approach, airborne,
+                    current.entityId[attacker] * 31L + ((next.swings[attacker] - 1) & 0xff));
             if (!CombatHitRules.withinReach(current.x[attacker], current.y[attacker] + 1.62, current.z[attacker],
-                    current.x[target], current.y[target], current.z[target], 3.0)) {
+                    current.x[target], current.y[target], current.z[target], attackReach)) {
                 continue;
             }
             CollisionWorldCache collision = collisionFor(current, attacker, collisionWorlds);

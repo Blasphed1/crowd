@@ -170,7 +170,7 @@ public final class NpcTestCommand {
                             .executes(context -> rod(context.getSource(), runtime, "null_soldier", 5))
                             .then(Commands.argument("name", StringArgumentType.word())
                                     .executes(context -> rod(context.getSource(), runtime, StringArgumentType.getString(context, "name"), 5))
-                                    .then(Commands.argument("squad", IntegerArgumentType.integer(1, 500))
+                                    .then(Commands.argument("squad", IntegerArgumentType.integer(1, 100_000))
                                             .executes(context -> rod(context.getSource(), runtime, StringArgumentType.getString(context, "name"), IntegerArgumentType.getInteger(context, "squad"))))))
                     .then(Commands.literal("ally")
                             .then(Commands.literal("on").executes(context -> ally(context.getSource(), runtime, true)))

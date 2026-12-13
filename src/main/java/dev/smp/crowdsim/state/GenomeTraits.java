@@ -36,7 +36,7 @@ public final class GenomeTraits {
         return genome & ~(0xffL << shift) | ((long) value << shift);
     }
 
-    public static double preferredReach(int skill) { return 2.8 + (skill & 0xff) * (0.2 / 255.0); }
+    public static double preferredReach(int skill) { return 2.6 + (skill & 0xff) * (0.25 / 255.0); }
     public static int axeSwapTicks(int skill) { return 25 - (skill & 0xff) * 22 / 255; }
     public static float healThreshold(int skill) { return 6.0f + (skill & 0xff) * (8.0f / 255.0f); }
     public static int totemRestockTicks(int skill) { return 25 - (skill & 0xff) * 22 / 255; }

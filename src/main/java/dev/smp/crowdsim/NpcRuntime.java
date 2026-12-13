@@ -3093,8 +3093,15 @@ public final class NpcRuntime {
                         || !PlayerTargeting.isTargetable(player.getGameMode(), player.isOnline(), player.isDead(),
                         player.isInvulnerable(), player.getHealth())) continue;
                 double eyeX = state.x[i], eyeY = state.y[i] + 1.62, eyeZ = state.z[i];
+                Vec3 move = target.getKnownMovement();
+                double rdx = target.getX() - state.x[i], rdz = target.getZ() - state.z[i];
+                double rflat = Math.hypot(rdx, rdz);
+                double approach = rflat > 1.0e-4 ? -(move.x * rdx + move.z * rdz) / rflat : 0.0;
+                boolean airborne = !target.onGround() || move.y < -0.05;
+                double attackReach = CombatHitRules.effectiveMeleeReach(approach, airborne,
+                        state.entityId[i] * 31L + ((state.swings[i] - 1) & 0xff));
                 if (!CombatHitRules.withinReach(eyeX, eyeY, eyeZ, target.getX(), target.getY(), target.getZ(),
-                        VANILLA_ATTACK_REACH)) continue;
+                        attackReach)) continue;
                 if (!hasAttackLineOfSight(player.getWorld(), eyeX, eyeY, eyeZ, target)) continue;
                 if (target.level() instanceof ServerLevel level) {
                     int hotbar = state.hotbarSlot[i] & 0xff;

@@ -40,7 +40,7 @@ public final class DirectorDialog {
     }
 
     public static void openSpawn(Player player, NpcRuntime runtime) {
-        int sliderMax = Math.max(1, Math.min(1_000, runtime.capacity()));
+        int sliderMax = Math.max(1, Math.min(100_000, runtime.capacity()));
         float initialCount = Math.max(1, Math.min(sliderMax, runtime.spawnCount()));
         float initialRadius = (float) Math.max(1.0, Math.min(128.0, Math.round(runtime.spawnRadius())));
 
@@ -72,6 +72,8 @@ public final class DirectorDialog {
         List<DialogInput> inputs = List.of(
                 DialogInput.numberRange("count", Component.text("Count"), 1.0f, (float) sliderMax)
                         .width(INPUT_WIDTH).step(1.0f).initial(initialCount).build(),
+                DialogInput.text("count_exact", Component.text("Exact Count (optional)"))
+                        .width(INPUT_WIDTH).labelVisible(true).initial("").maxLength(7).build(),
                 DialogInput.numberRange("radius", Component.text("Radius"), 1.0f, 128.0f)
                         .width(INPUT_WIDTH).step(1.0f).initial(initialRadius).build(),
                 DialogInput.singleOption("mode", Component.text("Mode"), modeOptions)
@@ -259,8 +261,11 @@ public final class DirectorDialog {
             inputs.add(DialogInput.singleOption("profile", Component.text("NULL Profile"), entries)
                     .width(INPUT_WIDTH).labelVisible(true).build());
         }
-        inputs.add(DialogInput.numberRange("profile_count", Component.text("Count"), 1.0f, 50.0f)
+        int nullMax = Math.max(1, Math.min(100_000, runtime.capacity()));
+        inputs.add(DialogInput.numberRange("profile_count", Component.text("Count"), 1.0f, (float) nullMax)
                 .width(INPUT_WIDTH).step(1.0f).initial(1.0f).build());
+        inputs.add(DialogInput.text("profile_count_exact", Component.text("Exact Count (optional)"))
+                .width(INPUT_WIDTH).labelVisible(true).initial("").maxLength(7).build());
         inputs.add(DialogInput.bool("ally", Component.text("You Are Ally"))
                 .initial(runtime.summoner().isAlly(player.getUniqueId())).build());
 
@@ -269,7 +274,7 @@ public final class DirectorDialog {
             actions.add(button("Spawn Profile", "Spawn the selected NULL profile", (view, target) -> {
                 applyAlly(view, target, runtime);
                 String key = chosenProfile(view, profiles);
-                int count = Math.max(1, Math.min(50, Math.round(orDefault(view.getFloat("profile_count"), 1.0f))));
+                int count = parsedCount(view, "profile_count_exact", "profile_count", 1, nullMax);
                 target.performCommand("npctest profile spawn " + key + " " + count);
                 openNull(target, runtime);
             }));
@@ -376,8 +381,8 @@ public final class DirectorDialog {
     }
 
     private static void applySpawnInputs(DialogResponseView view, NpcRuntime runtime) {
-        Float count = view.getFloat("count");
-        if (count != null) runtime.setSpawnCount(Math.round(count));
+        int maxCount = Math.max(1, Math.min(100_000, runtime.capacity()));
+        runtime.setSpawnCount(parsedCount(view, "count_exact", "count", runtime.spawnCount(), maxCount));
 
         Float radius = view.getFloat("radius");
         if (radius != null) runtime.setSpawnRadius(Math.max(1, Math.min(128, Math.round(radius))));
@@ -560,5 +565,16 @@ public final class DirectorDialog {
 
     private static float orDefault(Float value, float fallback) {
         return value != null ? value : fallback;
+    }
+
+    private static int parsedCount(DialogResponseView view, String exactKey, String sliderKey, int fallback, int max) {
+        String raw = view.getText(exactKey);
+        if (raw != null && !raw.trim().isEmpty()) {
+            try {
+                return Math.max(1, Math.min(max, Integer.parseInt(raw.trim())));
+            } catch (NumberFormatException ignored) {
+            }
+        }
+        return Math.max(1, Math.min(max, Math.round(orDefault(view.getFloat(sliderKey), (float) fallback))));
     }
 }

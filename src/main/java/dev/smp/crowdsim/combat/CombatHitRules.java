@@ -30,6 +30,12 @@ public final class CombatHitRules {
                 && fallDistance > 0.0f && !inWater && !climbing && !passenger && !blinded && !sprinting;
     }
 
+    public static double effectiveMeleeReach(double targetTowardsSpeed, boolean targetAirborne, long swingSeed) {
+        double base = 2.6 + Math.floorMod(swingSeed * 0x9e3779b9L, 26L) * 0.01;
+        double boost = targetTowardsSpeed > 0.16 || targetAirborne ? 0.15 : 0.0;
+        return Math.min(3.0, base + boost);
+    }
+
     public static boolean withinReach(double eyeX, double eyeY, double eyeZ,
                                       double npcX, double npcY, double npcZ, double reach) {        double dx = Math.max(Math.abs(eyeX - npcX) - 0.3, 0.0);
         double dy = Math.max(Math.max(npcY - eyeY, eyeY - (npcY + 1.8)), 0.0);

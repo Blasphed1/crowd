@@ -112,7 +112,7 @@ public final class Acting implements Listener {
                 player.getInventory().getItemInMainHand().getType().getKey().getKey(), player.isGliding());
     }
 
-    private static final int MOST_AT_ONCE = 64;
+    private static final int MOST_AT_ONCE = 100_000;
 
     public String fly(String profile, int count, Location target) {        if (!runtime.canFly(profile)) return "The " + profile + " kit has no elytra.";
         count = Math.max(1, Math.min(MOST_AT_ONCE, count));
