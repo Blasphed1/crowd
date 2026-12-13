@@ -298,15 +298,11 @@ public final class NpcTestCommand {
                             .then(Commands.argument("radius", IntegerArgumentType.integer(1, 512))
                                     .executes(context -> damage(context.getSource(), runtime, IntegerArgumentType.getInteger(context, "radius"), Float.MAX_VALUE, DamageKind.KILL))))
                     .then(Commands.literal("stats").executes(context -> stats(context.getSource(), runtime)))
-                    .then(Commands.literal("debug").then(Commands.literal("hits").executes(context -> {
-                        boolean enabled = runtime.toggleHitDebug();
-                        String message = "NPC hit diagnostics " + (enabled ? "enabled" : "disabled") + ".";
-                        if (context.getSource().getSender() instanceof Player player) {
-                            player.sendActionBar(net.kyori.adventure.text.Component.text(message));
-                        } else context.getSource().getSender().sendMessage(message);
-                        runtime.plugin().getLogger().info(message);
-                        return enabled ? 1 : 0;
-                    })))
+                    .then(Commands.literal("debug")
+                            .executes(context -> toggleDebug(context.getSource(), runtime, null))
+                            .then(Commands.literal("on").executes(context -> toggleDebug(context.getSource(), runtime, true)))
+                            .then(Commands.literal("off").executes(context -> toggleDebug(context.getSource(), runtime, false)))
+                            .then(Commands.literal("hits").executes(context -> toggleHitDebug(context.getSource(), runtime))))
                     .build(), "Crowd simulation live test");
             event.registrar().register(Commands.literal("leaderboard")
                     .executes(context -> { runtime.leaderboard().show(context.getSource().getSender()); return 1; })
@@ -326,15 +322,48 @@ public final class NpcTestCommand {
                             .suggests((context, builder) -> { for (String name : new String[] {"low", "medium", "high", "max", "reset"}) builder.suggest(name); return builder.buildFuture(); })
                             .executes(context -> see(context.getSource(), runtime, StringArgumentType.getString(context, "amount"), null)))
                     .build());
-            event.registrar().register(Commands.literal("npc").requires(source -> source.getSender().hasPermission(DIRECTOR_PERMISSION)).executes(context -> {
-                if (context.getSource().getSender() instanceof Player player) {
-                    DirectorMenu.open(player, runtime);
-                    return 1;
-                }
-                context.getSource().getSender().sendMessage("Only players can open the director GUI.");
-                return 0;
-            }).build(), "Open the crowd director");
+            event.registrar().register(Commands.literal("npc")
+                    .requires(source -> source.getSender().hasPermission(DIRECTOR_PERMISSION))
+                    .executes(context -> {
+                        if (context.getSource().getSender() instanceof Player player) {
+                            DirectorDialog.open(player, runtime);
+                            return 1;
+                        }
+                        context.getSource().getSender().sendMessage("Only players can open the director GUI.");
+                        return 0;
+                    })
+                    .then(Commands.literal("debug")
+                            .executes(context -> toggleDebug(context.getSource(), runtime, null))
+                            .then(Commands.literal("on").executes(context -> toggleDebug(context.getSource(), runtime, true)))
+                            .then(Commands.literal("off").executes(context -> toggleDebug(context.getSource(), runtime, false)))
+                            .then(Commands.literal("hits").executes(context -> toggleHitDebug(context.getSource(), runtime))))
+                    .build(), "Open the crowd director or toggle debug mode");
         });
+    }
+
+    private static int toggleDebug(CommandSourceStack source, NpcRuntime runtime, Boolean forced) {
+        if (!(source.getSender() instanceof Player player)) {
+            source.getSender().sendMessage("Only players can use NPC debug HUD mode.");
+            return 0;
+        }
+        boolean enabled;
+        if (forced == null) enabled = runtime.toggleDebug(player);
+        else {
+            runtime.setDebug(player, forced);
+            enabled = forced;
+        }
+        player.sendMessage("NPC debug mode " + (enabled ? "ON (ActionBar + server position markers)" : "OFF") + ".");
+        return enabled ? 1 : 0;
+    }
+
+    private static int toggleHitDebug(CommandSourceStack source, NpcRuntime runtime) {
+        boolean enabled = runtime.toggleHitDebug();
+        String message = "NPC hit diagnostics " + (enabled ? "enabled" : "disabled") + ".";
+        if (source.getSender() instanceof Player player) {
+            player.sendActionBar(net.kyori.adventure.text.Component.text(message));
+        } else source.getSender().sendMessage(message);
+        runtime.plugin().getLogger().info(message);
+        return enabled ? 1 : 0;
     }
 
     private static int spawn(CommandSourceStack source, NpcRuntime runtime, int count, boolean pvp, String kit) {

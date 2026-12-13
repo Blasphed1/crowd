@@ -21,7 +21,7 @@ skill:
   null-tiers: "ht4:20, lt3:30, ht3:30, lt2:15, ht2:4, lt1:1"
 # A moving NPC is sent its exact position this often (ticks), so what you see cannot drift from where it is. 0 = off.
 viewer:
-  resync-ticks: 20
+  resync-ticks: 0
 lod:
   # Actors farther from players and active combat than this distance update at deterministic 4 Hz.
   full-rate-radius: 48.0
@@ -87,7 +87,7 @@ combat:
   # Against players, NPCs head them off, surround them, crit and block whoever is aimed at (shield kits only).
   smart-fighting: true
   # Ender pearls each NPC throws to catch a player 14 to 48 blocks away, per life. 0 turns it off.
-  pearls: 3
+  pearls: 0
   # Cobwebs each NPC can put under a close player, per life; they vanish after 5 seconds. 0 turns it off.
   webs: 2
   # Bow shots each NPC has per life, at players 8 to 30 blocks away. 0 turns it off.

@@ -106,7 +106,8 @@ public final class NpcRuntime {
     private final Player[] viewers = new Player[MAX_VIEWERS];
     private final ViewerState[] viewerStates = new ViewerState[MAX_VIEWERS];
     private final ViewerScheduler[] viewerSchedulers = new ViewerScheduler[MAX_VIEWERS];
-    private int resyncTicks = 20;
+    private int resyncTicks = 0;
+    private final java.util.Set<java.util.UUID> debugViewers = java.util.concurrent.ConcurrentHashMap.newKeySet();
     private final double[][] sentX = new double[MAX_VIEWERS][];
     private final double[][] sentY = new double[MAX_VIEWERS][];
     private final double[][] sentZ = new double[MAX_VIEWERS][];
@@ -299,13 +300,13 @@ public final class NpcRuntime {
         kernel.setSharpFighting(plugin.getConfig().getBoolean("combat.smart-fighting", true));
         kernel.setNoSlowdown(plugin.getConfig().getBoolean("combat.no-slowdown", true));
         kernel.setClimbWalls(plugin.getConfig().getBoolean("combat.climb-walls", false));
-        kernel.setPearls(plugin.getConfig().getInt("combat.pearls", 3));
+        kernel.setPearls(0);
         websPerLife = Math.max(0, Math.min(Byte.MAX_VALUE, plugin.getConfig().getInt("combat.webs", 2)));
         kernel.setArrows(plugin.getConfig().getInt("combat.arrows", 4));
         kernel.setCarts(plugin.getConfig().getInt("combat.carts", 2));
         kernel.setCreepers(plugin.getConfig().getInt("combat.creeper-moves", 6));
         loadRegear();
-        resyncTicks = Math.max(0, plugin.getConfig().getInt("viewer.resync-ticks", 20));
+        resyncTicks = Math.max(0, plugin.getConfig().getInt("viewer.resync-ticks", 0));
         kernel.setChaseSpread(plugin.getConfig().getBoolean("combat.chase-spread", true));
         kernel.setSmartTargeting(plugin.getConfig().getBoolean("combat.smart-targeting", true));
         kernel.setDigging(plugin.getConfig().getBoolean("combat.dig", true), plugin.getConfig().getInt("combat.dig-ticks", 6));
@@ -1289,6 +1290,31 @@ public final class NpcRuntime {
     public int capacity() { return capacity; }
     public boolean hitDebugEnabled() { return hitDebug.enabled; }
     public boolean toggleHitDebug() { hitDebug.enabled = !hitDebug.enabled; return hitDebug.enabled; }
+    public void setHitDebug(boolean enabled) { hitDebug.enabled = enabled; }
+
+    public boolean isDebugEnabled(Player player) {
+        return player != null && debugViewers.contains(player.getUniqueId());
+    }
+
+    public boolean toggleDebug(Player player) {
+        if (player == null) return false;
+        java.util.UUID id = player.getUniqueId();
+        if (debugViewers.remove(id)) {
+            player.sendActionBar(net.kyori.adventure.text.Component.empty());
+            return false;
+        }
+        debugViewers.add(id);
+        return true;
+    }
+
+    public void setDebug(Player player, boolean enabled) {
+        if (player == null) return;
+        if (enabled) debugViewers.add(player.getUniqueId());
+        else {
+            debugViewers.remove(player.getUniqueId());
+            player.sendActionBar(net.kyori.adventure.text.Component.empty());
+        }
+    }
     public void handleNativePlayerAttack(Player attacker, int entityId) {
         CrowdState state = arena.current();
         int slot = NativeNpcHitRouter.activeSlot(true, state, entityId, capacity);
@@ -2551,8 +2577,77 @@ public final class NpcRuntime {
                 lastExactTick[v] = null;
             }
         }
+        if (!debugViewers.isEmpty()) renderDebug(viewerCount);
         tick++;
         lastTickNanos = System.nanoTime() - start;
+    }
+
+    private void renderDebug(int viewerCount) {
+        CrowdState state = arena.current();
+        int active = actorCount();
+        double tickMs = lastTickNanos / 1.0e6;
+        boolean drawMarkers = (tick & 1L) == 0L;
+        org.bukkit.Particle.DustOptions groundDust = new org.bukkit.Particle.DustOptions(org.bukkit.Color.LIME, 0.85f);
+        org.bukkit.Particle.DustOptions airDust = new org.bukkit.Particle.DustOptions(org.bukkit.Color.ORANGE, 0.95f);
+        org.bukkit.Particle.DustOptions driftDust = new org.bukkit.Particle.DustOptions(org.bukkit.Color.RED, 1.0f);
+
+        for (int v = 0; v < viewerCount; v++) {
+            Player viewer = viewers[v];
+            if (viewer == null || !viewer.isOnline() || !debugViewers.contains(viewer.getUniqueId())) continue;
+            ViewerState vs = viewerStates[v];
+            int worldIndex = vs != null ? vs.worldIndex : terrain.worldIndexFor(viewer.getWorld());
+            double px = viewer.getX(), py = viewer.getY(), pz = viewer.getZ();
+
+            int nearestSlot = -1;
+            double nearestDistSq = 64.0 * 64.0;
+            int markers = 0;
+
+            for (int slot = 0; slot < spawner.activeCount(); slot++) {
+                if ((state.flags[slot] & CrowdState.ACTIVE) == 0 || state.worldIndex[slot] != worldIndex) continue;
+                double dx = state.x[slot] - px, dy = state.y[slot] - py, dz = state.z[slot] - pz;
+                double distSq = dx * dx + dy * dy + dz * dz;
+                if (distSq < nearestDistSq) {
+                    nearestDistSq = distSq;
+                    nearestSlot = slot;
+                }
+                if (drawMarkers && markers < 24 && distSq <= 32.0 * 32.0) {
+                    markers++;
+                    boolean onGround = (state.flags[slot] & CrowdState.GROUNDED) != 0;
+                    viewer.spawnParticle(org.bukkit.Particle.DUST, state.x[slot], state.y[slot] + 0.05, state.z[slot],
+                            1, 0.0, 0.0, 0.0, 0.0, onGround ? groundDust : airDust);
+                    if (sentX[v] != null && vs != null && vs.isVisible(slot, state.entityId[slot])) {
+                        double drift = Math.hypot(state.x[slot] - sentX[v][slot], state.z[slot] - sentZ[v][slot])
+                                + Math.abs(state.y[slot] - sentY[v][slot]);
+                        if (drift > 0.15) {
+                            viewer.spawnParticle(org.bukkit.Particle.DUST, sentX[v][slot], sentY[v][slot] + 0.05,
+                                    sentZ[v][slot], 1, 0.0, 0.0, 0.0, 0.0, driftDust);
+                        }
+                    }
+                }
+            }
+
+            int visible = vs != null ? vs.visibleCount : 0;
+            String base = String.format(java.util.Locale.ROOT, "DBG act:%d vis:%d %.2fms", active, visible, tickMs);
+            String detail;
+            if (nearestSlot < 0) {
+                detail = " | sin NPCs <64m";
+            } else {
+                boolean dead = (state.flags[nearestSlot] & CrowdState.DEAD) != 0;
+                boolean gnd = (state.flags[nearestSlot] & CrowdState.GROUNDED) != 0;
+                double speed = Math.hypot(state.vx[nearestSlot], state.vz[nearestSlot]);
+                double drift = sentX[v] != null && vs != null && vs.isVisible(nearestSlot, state.entityId[nearestSlot])
+                        ? Math.hypot(state.x[nearestSlot] - sentX[v][nearestSlot], state.z[nearestSlot] - sentZ[v][nearestSlot])
+                                + Math.abs(state.y[nearestSlot] - sentY[v][nearestSlot])
+                        : 0.0;
+                String mode = (state.flags[nearestSlot] & CrowdState.PVP) != 0 ? "PVP"
+                        : (state.flags[nearestSlot] & CrowdState.NEUTRAL) != 0 ? "NEU" : "WND";
+                detail = String.format(java.util.Locale.ROOT, " | %s %s %s y=%.2f v=%.1f err=%.2f",
+                        npcName(nearestSlot), mode, dead ? "DEAD" : (gnd ? "GND" : "AIR"),
+                        state.y[nearestSlot], speed, drift);
+            }
+            viewer.sendActionBar(net.kyori.adventure.text.Component.text(base + detail,
+                    net.kyori.adventure.text.format.NamedTextColor.AQUA));
+        }
     }
 
     private void syncNametags(int v, Player viewer, ViewerState state) {

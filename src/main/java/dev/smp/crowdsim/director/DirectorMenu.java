@@ -36,9 +36,19 @@ public final class DirectorMenu implements InventoryHolder {
     private DirectorMenu(NpcRuntime runtime, int tab) { this.runtime = runtime; this.tab = tab; }
     @Override public Inventory getInventory() { return inventory; }
     public NpcRuntime runtime() { return runtime; }    public int tab() { return tab; }    public Action actionAt(int slot) { return slot >= 0 && slot < actions.length ? actions[slot] : null; }
-    public static void open(Player player, NpcRuntime runtime) { open(player, runtime, SPAWN); }
+    public static void open(Player player, NpcRuntime runtime) { DirectorDialog.open(player, runtime); }
 
     public static void open(Player player, NpcRuntime runtime, int tab) {
+        switch (tab) {
+            case COMBAT -> DirectorDialog.openCombat(player, runtime);
+            case CROWD -> DirectorDialog.openCrowd(player, runtime);
+            case BEHAVIOUR, VIEW -> DirectorDialog.openBehaviourView(player, runtime);
+            case NULL -> DirectorDialog.openNull(player, runtime);
+            default -> DirectorDialog.open(player, runtime);
+        }
+    }
+
+    public static void openChest(Player player, NpcRuntime runtime, int tab) {
         DirectorMenu menu = new DirectorMenu(runtime, tab == NULL ? NULL : Math.max(SPAWN, Math.min(VIEW, tab)));
         menu.inventory = Bukkit.createInventory(menu, 54, Component.text("Crowd Director - "
                 + (menu.tab == NULL ? "The NULL" : TABS[menu.tab])));

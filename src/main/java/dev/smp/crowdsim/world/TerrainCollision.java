@@ -48,8 +48,8 @@ public final class TerrainCollision {
         boolean blockedX = false;
         double candidateX = x + desiredVx * frame;
         if (world != null && collides(world, candidateX, y, z)) {
-            double steppedY = findStepHeight(world, candidateX, y, z);
-            if (steppedY != Double.NEGATIVE_INFINITY) {
+            double steppedY = grounded ? findStepHeight(world, candidateX, y, z) : Double.NEGATIVE_INFINITY;
+            if (steppedY != Double.NEGATIVE_INFINITY && !collides(world, x, steppedY, z)) {
                 x = candidateX;
                 y = steppedY;
                 grounded = true;
@@ -64,8 +64,8 @@ public final class TerrainCollision {
         boolean blockedZ = false;
         double candidateZ = z + desiredVz * frame;
         if (world != null && collides(world, x, y, candidateZ)) {
-            double steppedY = findStepHeight(world, x, y, candidateZ);
-            if (steppedY != Double.NEGATIVE_INFINITY) {
+            double steppedY = grounded ? findStepHeight(world, x, y, candidateZ) : Double.NEGATIVE_INFINITY;
+            if (steppedY != Double.NEGATIVE_INFINITY && !collides(world, x, steppedY, z)) {
                 z = candidateZ;
                 y = steppedY;
                 grounded = true;
