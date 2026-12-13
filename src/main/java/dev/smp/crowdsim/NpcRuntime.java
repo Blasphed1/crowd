@@ -140,6 +140,10 @@ public final class NpcRuntime {
     private final long[] creditTick;
     private final int[] creditSlot, creditEntity;
     private final byte[] sharedFlagsSent;
+    private final float[] digProgress;
+    private final byte[] digLastStage;
+    private final int[] digTargetX, digTargetY, digTargetZ;
+    private final byte[] digPrevHotbar;
     private final EnvironmentSampler environment = new EnvironmentSampler();
     private final ServerLevel[] levels = new ServerLevel[64];
     private final PlayerMelee melee = new PlayerMelee(this);
@@ -255,6 +259,14 @@ public final class NpcRuntime {
         creditEntity = new int[capacity];
         java.util.Arrays.fill(creditSlot, -1);
         sharedFlagsSent = new byte[capacity];
+        digProgress = new float[capacity];
+        digLastStage = new byte[capacity];
+        java.util.Arrays.fill(digLastStage, (byte) -1);
+        digTargetX = new int[capacity];
+        digTargetY = new int[capacity];
+        digTargetZ = new int[capacity];
+        digPrevHotbar = new byte[capacity];
+        java.util.Arrays.fill(digPrevHotbar, (byte) -1);
 
         tierMix = configuredMix("skill.tiers", DEFAULT_TIERS);
         nullTierMix = configuredMix("skill.null-tiers", DEFAULT_NULL_TIERS);
@@ -497,6 +509,171 @@ public final class NpcRuntime {
 
     private int digRestoreTicks;
 
+    private void clearDigProgress(CrowdState state, int slot) {
+        if (digLastStage[slot] >= 0) {
+            sendBlockDestruction(state.worldIndex[slot], state.entityId[slot],
+                    digTargetX[slot], digTargetY[slot], digTargetZ[slot], -1);
+            digLastStage[slot] = -1;
+        }
+        digProgress[slot] = 0.0f;
+        if (digPrevHotbar[slot] >= 0) {
+            byte prev = digPrevHotbar[slot];
+            digPrevHotbar[slot] = -1;
+            if ((state.hotbarSlot[slot] & 0xff) != (prev & 0xff)) {
+                setDigHotbar(state, slot, prev & 0xff);
+            }
+        }
+    }
+
+    private void setDigHotbar(CrowdState state, int slot, int hotbar) {
+        state.hotbarSlot[slot] = (byte) hotbar;
+        state.dirtyEquipmentMask[slot] |= 1;
+        if (actorLoadoutPackets[slot] != null && (state.flags[slot] & CrowdState.DEAD) == 0) {
+            int id = state.entityId[slot];
+            for (int v = 0; v < MAX_VIEWERS; v++) {
+                Player viewer = viewers[v];
+                if (viewer != null && viewer.isOnline() && viewerStates[v] != null
+                        && viewerStates[v].isVisible(slot, id)) {
+                    send(viewer, actorLoadoutPackets[slot].hotbarPacket(hotbar));
+                }
+            }
+        }
+    }
+
+    private void sendBlockDestruction(int worldIndex, int breakerId, int x, int y, int z, int stage) {
+        org.bukkit.World world = terrain.worldAt(worldIndex);
+        if (world == null) return;
+        var pos = new net.minecraft.core.BlockPos(x, y, z);
+        var packet = new net.minecraft.network.protocol.game.ClientboundBlockDestructionPacket(breakerId, pos, stage);
+        for (int v = 0; v < MAX_VIEWERS; v++) {
+            Player viewer = viewers[v];
+            if (viewer == null || !viewer.isOnline() || viewerStates[v] == null
+                    || viewerStates[v].worldIndex != worldIndex) continue;
+            send(viewer, packet);
+        }
+    }
+
+    private static int efficiencyLevel(net.minecraft.world.item.ItemStack stack) {
+        if (stack == null || stack.isEmpty()) return 0;
+        org.bukkit.enchantments.Enchantment eff = org.bukkit.Registry.ENCHANTMENT.get(
+                org.bukkit.NamespacedKey.minecraft("efficiency"));
+        if (eff == null) return 0;
+        return stack.getOrDefault(net.minecraft.core.component.DataComponents.ENCHANTMENTS,
+                net.minecraft.world.item.enchantment.ItemEnchantments.EMPTY)
+                .getLevel(org.bukkit.craftbukkit.enchantments.CraftEnchantment.bukkitToMinecraftHolder(eff));
+    }
+
+    private void tickDigging(CrowdState state, int slot) {
+        if ((state.flags[slot] & (CrowdState.ACTIVE | CrowdState.DEAD)) != CrowdState.ACTIVE || state.digTimer[slot] == 0) {
+            clearDigProgress(state, slot);
+            return;
+        }
+        org.bukkit.World world = terrain.worldAt(state.worldIndex[slot]);
+        if (world == null) {
+            clearDigProgress(state, slot);
+            return;
+        }
+        int x = state.digX[slot], y = state.digY[slot], z = state.digZ[slot];
+        if (!hasVanillaReachAndLos(state.x[slot], state.y[slot] + 1.62, state.z[slot], world, x, y, z, VANILLA_PLACE_REACH)) {
+            clearDigProgress(state, slot);
+            return;
+        }
+        org.bukkit.block.Block block = world.getBlockAt(x, y, z);
+        org.bukkit.Material type = block.getType();
+        if (type.isAir() || block.isLiquid()) {
+            clearDigProgress(state, slot);
+            return;
+        }
+        if (digLastStage[slot] >= 0 && (digTargetX[slot] != x || digTargetY[slot] != y || digTargetZ[slot] != z)) {
+            sendBlockDestruction(state.worldIndex[slot], state.entityId[slot],
+                    digTargetX[slot], digTargetY[slot], digTargetZ[slot], -1);
+            digLastStage[slot] = -1;
+            digProgress[slot] = 0.0f;
+        }
+        digTargetX[slot] = x;
+        digTargetY[slot] = y;
+        digTargetZ[slot] = z;
+
+        net.minecraft.world.level.block.state.BlockState nmsState = ((org.bukkit.craftbukkit.block.CraftBlock) block).getBlockState();
+        float hardness = nmsState.getDestroySpeed(((org.bukkit.craftbukkit.CraftWorld) world).getHandle(),
+                new net.minecraft.core.BlockPos(x, y, z));
+        if (hardness < 0.0f || type == org.bukkit.Material.BEDROCK) {
+            state.digStuck[slot] = -100;
+            clearDigProgress(state, slot);
+            return;
+        }
+
+        // Select the fastest tool from the NPC's hotbar while mining.
+        LoadoutRegistry.Kit kit = actorKits[slot];
+        int currentHotbar = state.hotbarSlot[slot] & 0xff;
+        net.minecraft.world.item.ItemStack heldStack = kit == null
+                ? net.minecraft.world.item.ItemStack.EMPTY : kit.hotbarItem(currentHotbar);
+        if (kit != null) {
+            int bestHotbar = currentHotbar;
+            float bestSpeed = heldStack.getDestroySpeed(nmsState);
+            int bestEff = efficiencyLevel(heldStack);
+            float bestScore = bestSpeed + (bestEff > 0 && bestSpeed > 1.0f ? bestEff * bestEff + 1.0f : 0.0f);
+            for (int h = 0; h < CrowdState.HOTBAR_SIZE; h++) {
+                net.minecraft.world.item.ItemStack cand = kit.hotbarItem(h);
+                if (cand == null || cand.isEmpty()) continue;
+                float s = cand.getDestroySpeed(nmsState);
+                int eff = efficiencyLevel(cand);
+                float score = s + (eff > 0 && s > 1.0f ? eff * eff + 1.0f : 0.0f);
+                if (score > bestScore + 0.01f) {
+                    bestScore = score;
+                    bestHotbar = h;
+                    heldStack = cand;
+                }
+            }
+            if (bestHotbar != currentHotbar) {
+                if (digPrevHotbar[slot] < 0) digPrevHotbar[slot] = (byte) currentHotbar;
+                setDigHotbar(state, slot, bestHotbar);
+            }
+        }
+
+        float perTick;
+        if (hardness == 0.0f) {
+            perTick = 1.0f;
+        } else {
+            float speed = Math.max(1.0f, heldStack.getDestroySpeed(nmsState));
+            int eff = efficiencyLevel(heldStack);
+            float totalSpeed = speed + (eff > 0 && speed > 1.0f ? eff * eff + 1.0f : 0.0f);
+            float hasteMult = state.hasteTicks[slot] > 0 ? 1.0f + 0.2f * (state.hasteAmplifier[slot] + 1) : 1.0f;
+            double fatigueMult = state.miningFatigueTicks[slot] > 0
+                    ? Math.pow(0.3, Math.min(4, state.miningFatigueAmplifier[slot] + 1)) : 1.0;
+            boolean inWater = world.getBlockAt((int) Math.floor(state.x[slot]),
+                    (int) Math.floor(state.y[slot] + 1.5), (int) Math.floor(state.z[slot])).getType() == org.bukkit.Material.WATER;
+            float envMult = ((state.flags[slot] & CrowdState.GROUNDED) == 0 || inWater) ? 0.2f : 1.0f;
+            boolean canHarvest = !nmsState.requiresCorrectToolForDrops() || heldStack.isCorrectToolForDrops(nmsState);
+            perTick = (float) (totalSpeed * hasteMult * fatigueMult * envMult / hardness / (canHarvest ? 30.0 : 100.0));
+        }
+
+        digProgress[slot] += Math.max(0.0f, perTick);
+        if (digProgress[slot] >= 1.0f) {
+            sendBlockDestruction(state.worldIndex[slot], state.entityId[slot], x, y, z, -1);
+            digLastStage[slot] = -1;
+            digProgress[slot] = 0.0f;
+            digBlock(state, slot);
+            if (digPrevHotbar[slot] >= 0) {
+                int restore = digPrevHotbar[slot] & 0xff;
+                digPrevHotbar[slot] = -1;
+                setDigHotbar(state, slot, restore);
+            }
+            return;
+        }
+
+        byte stage = (byte) Math.max(0, Math.min(9, (int) (digProgress[slot] * 10.0f)));
+        if (stage != digLastStage[slot]) {
+            digLastStage[slot] = stage;
+            sendBlockDestruction(state.worldIndex[slot], state.entityId[slot], x, y, z, stage);
+        }
+        if ((tick & 3L) == 0L) {
+            org.bukkit.Location at = new org.bukkit.Location(world, x + 0.5, y + 0.5, z + 0.5);
+            world.playSound(at, block.getBlockData().getSoundGroup().getHitSound(), 0.5f, 0.9f);
+            world.spawnParticle(org.bukkit.Particle.BLOCK, at, 3, 0.25, 0.25, 0.25, block.getBlockData());
+        }
+    }
+
     private void digBlock(CrowdState state, int slot) {
         org.bukkit.World world = terrain.worldAt(state.worldIndex[slot]);
         if (world == null) return;
@@ -508,12 +685,6 @@ public final class NpcRuntime {
         float hardness = type.getHardness();
         if (hardness < 0.0f || type == org.bukkit.Material.BEDROCK) {
             state.digStuck[slot] = -100;
-            return;
-        }
-        int needed = Math.min(120, Math.round(hardness * 6.0f));
-        if (state.digCharged[slot] == 0 && needed > 6) {
-            state.digCharged[slot] = 1;
-            state.digTimer[slot] = (byte) Math.min(120, needed - 6);
             return;
         }
         if (digRestoreTicks > 0) temporaryBlocks.schedule(state.worldIndex[slot], x, y, z, (short) type.ordinal(),
@@ -1165,6 +1336,7 @@ public final class NpcRuntime {
         killerNames[slot] = weaponNames[slot] = creditNames[slot] = null;
         creditSlot[slot] = -1;
         sharedFlagsSent[slot] = 0;
+        clearDigProgress(state, slot);
         LoadoutRegistry.Kit kit = actorKits[slot];
         if (kit == null || actorLoadoutPackets[slot] == null) return;
         applyKitStats(state, slot, kit);
@@ -2455,6 +2627,9 @@ public final class NpcRuntime {
         java.util.Arrays.fill(creditNames, null);
         java.util.Arrays.fill(creditSlot, -1);
         java.util.Arrays.fill(sharedFlagsSent, (byte) 0);
+        java.util.Arrays.fill(digProgress, 0.0f);
+        java.util.Arrays.fill(digLastStage, (byte) -1);
+        java.util.Arrays.fill(digPrevHotbar, (byte) -1);
         names.clear();
     }
 
@@ -2558,6 +2733,7 @@ public final class NpcRuntime {
         acting.tick();
         if (!paused) removeBodies(arena.current(), activeCount);
         for (int slot = 0; slot < activeCount; slot++) {
+            tickDigging(arena.current(), slot);
             flush(slot);
             flying(arena.current(), slot);
             if ((arena.current().flags[slot] & CrowdState.ACTIVE) != 0) {
@@ -2660,7 +2836,7 @@ public final class NpcRuntime {
             String base = String.format(java.util.Locale.ROOT, "DBG act:%d vis:%d %.2fms", active, visible, tickMs);
             String detail;
             if (nearestSlot < 0) {
-                detail = " | sin NPCs <64m";
+                detail = " | no NPCs <64m";
             } else {
                 boolean dead = (state.flags[nearestSlot] & CrowdState.DEAD) != 0;
                 boolean gnd = (state.flags[nearestSlot] & CrowdState.GROUNDED) != 0;

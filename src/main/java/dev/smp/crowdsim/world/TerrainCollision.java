@@ -36,14 +36,19 @@ public final class TerrainCollision {
             y = support;
             verticalVelocity = 0.0;
         }
-        if (jumpRequested && grounded && !collides(world, x, y + 0.01 + JUMP_SPEED * frame, z)) {
-            verticalVelocity = JUMP_SPEED;
+        double jumpSpeed = JUMP_SPEED + (in.jumpBoostTicks[actor] > 0 ? 2.0 * (in.jumpBoostAmplifier[actor] + 1) : 0.0);
+        if (jumpRequested && grounded && !collides(world, x, y + 0.01 + jumpSpeed * frame, z)) {
+            verticalVelocity = jumpSpeed;
             grounded = false;
         }
         if (!grounded && inWater) {
             verticalVelocity = Math.min(2.4, verticalVelocity + 5.0 * frame);
         } else if (!grounded) {
-            verticalVelocity = Math.max(-TERMINAL_SPEED, verticalVelocity - GRAVITY * frame);
+            if (in.slowFallingTicks[actor] > 0 && verticalVelocity <= 0.0) {
+                verticalVelocity = Math.max(-2.5, verticalVelocity - (GRAVITY * 0.25) * frame);
+            } else {
+                verticalVelocity = Math.max(-TERMINAL_SPEED, verticalVelocity - GRAVITY * frame);
+            }
         }
 
         boolean blockedX = false;

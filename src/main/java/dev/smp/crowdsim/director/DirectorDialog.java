@@ -23,7 +23,7 @@ import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.entity.Player;
 
 public final class DirectorDialog {
-    private static final String[] TEAM_LABELS = {"Dos Equipos", "Todos Equipo A", "Todos Equipo B", "Todos vs Todos"};
+    private static final String[] TEAM_LABELS = {"Two Teams", "Everyone Team A", "Everyone Team B", "Free For All"};
     private static final int INPUT_WIDTH = 220;
     private static final int BTN_WIDTH = 148;
     private static final ClickCallback.Options CLICK_OPTIONS = ClickCallback.Options.builder()
@@ -62,7 +62,7 @@ public final class DirectorDialog {
         String chosenKit = runtime.chosenKit();
         List<SingleOptionDialogInput.OptionEntry> kitOptions = new ArrayList<>();
         kitOptions.add(SingleOptionDialogInput.OptionEntry.create("__auto__",
-                Component.text("Auto (Equipo / Default)"), chosenKit == null));
+                Component.text("Auto (Team / Default)"), chosenKit == null));
         for (int i = 0; i < runtime.kitCount(); i++) {
             String kitName = runtime.kitNameAt(i);
             kitOptions.add(SingleOptionDialogInput.OptionEntry.create(kitName,
@@ -70,106 +70,106 @@ public final class DirectorDialog {
         }
 
         List<DialogInput> inputs = List.of(
-                DialogInput.numberRange("count", Component.text("Cantidad"), 1.0f, (float) sliderMax)
+                DialogInput.numberRange("count", Component.text("Count"), 1.0f, (float) sliderMax)
                         .width(INPUT_WIDTH).step(1.0f).initial(initialCount).build(),
-                DialogInput.numberRange("radius", Component.text("Radio"), 1.0f, 128.0f)
+                DialogInput.numberRange("radius", Component.text("Radius"), 1.0f, 128.0f)
                         .width(INPUT_WIDTH).step(1.0f).initial(initialRadius).build(),
-                DialogInput.singleOption("mode", Component.text("Modo"), modeOptions)
+                DialogInput.singleOption("mode", Component.text("Mode"), modeOptions)
                         .width(INPUT_WIDTH).labelVisible(true).build(),
-                DialogInput.singleOption("teams", Component.text("Equipos"), teamOptions)
+                DialogInput.singleOption("teams", Component.text("Teams"), teamOptions)
                         .width(INPUT_WIDTH).labelVisible(true).build(),
                 DialogInput.singleOption("kit", Component.text("Kit"), kitOptions)
                         .width(INPUT_WIDTH).labelVisible(true).build(),
-                DialogInput.bool("random_kit", Component.text("Kits Aleatorios"))
+                DialogInput.bool("random_kit", Component.text("Random Kit Pool"))
                         .initial(runtime.randomKitPool()).build()
         );
 
         List<ActionButton> actions = List.of(
-                button("Spawn NPCs", "Genera los NPCs alrededor tuyo", (view, target) -> {
+                button("Spawn NPCs", "Spawn NPCs around your location", (view, target) -> {
                     applySpawnInputs(view, runtime);
                     int spawned = runtime.spawnConfigured(target.getLocation());
                     target.sendMessage("Spawned " + spawned + " NPCs.");
                     openSpawn(target, runtime);
                 }),
-                button("Guardar Ajustes", "Guarda la configuracion sin spawnear", (view, target) -> {
+                button("Save Settings", "Apply sliders and options without spawning", (view, target) -> {
                     applySpawnInputs(view, runtime);
                     openSpawn(target, runtime);
                 }),
-                button("Combate", "Mortalidad, drops, aggro y respawn", (view, target) -> {
+                button("Combat", "Mortality, drops, aggression, and respawn", (view, target) -> {
                     applySpawnInputs(view, runtime);
                     openCombat(target, runtime);
                 }),
-                button("Vista & Velocidad", "Velocidad, aim, limite visible y Debug", (view, target) -> {
+                button("View & Speed", "Speed, aim tracking, visible cap, and debug", (view, target) -> {
                     applySpawnInputs(view, runtime);
                     openBehaviourView(target, runtime);
                 }),
-                button("Crowd", "Modos, curar, atraer y limpiar NPCs", (view, target) -> {
+                button("Crowd", "Modes, heal, gather, and clear NPCs", (view, target) -> {
                     applySpawnInputs(view, runtime);
                     openCrowd(target, runtime);
                 }),
-                button("The NULL", "Ordenes, perfiles, Spoke y cañones", (view, target) -> {
+                button("The NULL", "Orders, profiles, Spoke, and cannons", (view, target) -> {
                     applySpawnInputs(view, runtime);
                     openNull(target, runtime);
                 }),
-                button("Editor de Kits", "Abre el menu de inventario para kits", (view, target) -> {
+                button("Kit Editor", "Open chest GUI to edit kits", (view, target) -> {
                     applySpawnInputs(view, runtime);
                     target.closeDialog();
                     KitManagerMenu.open(target, runtime);
                 }),
-                button("Importar Mi Inv", "Guarda tu equipamiento actual como kit", (view, target) -> {
+                button("Import My Gear", "Save your equipped gear as a new kit", (view, target) -> {
                     DirectorMenu.importInventory(target, runtime);
                     openSpawn(target, runtime);
                 })
         );
 
-        show(player, "Crowd Director", statusLine(player, runtime), inputs, actions, 2, closeButton("Cerrar"));
+        show(player, "Crowd Director", statusLine(player, runtime), inputs, actions, 2, closeButton("Close"));
     }
 
     public static void openCombat(Player player, NpcRuntime runtime) {
         int respawnSec = runtime.respawnDelayTicks() < 0 ? -1 : Math.min(60, runtime.respawnDelayTicks() / 20);
         List<DialogInput> inputs = List.of(
-                DialogInput.numberRange("max_attackers", Component.text("Max Atacantes / Jugador"), 0.0f, 20.0f)
+                DialogInput.numberRange("max_attackers", Component.text("Max Attackers / Player"), 0.0f, 20.0f)
                         .width(INPUT_WIDTH).step(1.0f).initial((float) Math.max(0, Math.min(20, runtime.maxAttackers()))).build(),
-                DialogInput.numberRange("aggression", Component.text("Agresividad"), 0.25f, 3.0f)
+                DialogInput.numberRange("aggression", Component.text("Aggression"), 0.25f, 3.0f)
                         .width(INPUT_WIDTH).step(0.05f).initial((float) clamp(runtime.aggression(), 0.25, 3.0)).build(),
-                DialogInput.numberRange("respawn_sec", Component.text("Respawn (seg, -1 = off)"), -1.0f, 60.0f)
+                DialogInput.numberRange("respawn_sec", Component.text("Respawn (sec, -1 = off)"), -1.0f, 60.0f)
                         .width(INPUT_WIDTH).step(1.0f).initial((float) respawnSec).build(),
-                DialogInput.bool("mortal", Component.text("Mortales")).initial(runtime.mortal()).build(),
-                DialogInput.bool("drop_items", Component.text("Dropear Items al Morir")).initial(runtime.dropItems()).build(),
-                DialogInput.bool("mobs_attack", Component.text("Mobs Hostiles Atacan NPCs")).initial(runtime.mobsAttack()).build(),
-                DialogInput.bool("swarm", Component.text("Todos Contra Un Solo Jugador")).initial(runtime.swarmLonePlayer()).build()
+                DialogInput.bool("mortal", Component.text("Mortal")).initial(runtime.mortal()).build(),
+                DialogInput.bool("drop_items", Component.text("Drop Items on Death")).initial(runtime.dropItems()).build(),
+                DialogInput.bool("mobs_attack", Component.text("Hostile Mobs Hunt NPCs")).initial(runtime.mobsAttack()).build(),
+                DialogInput.bool("swarm", Component.text("Swarm Lone Player")).initial(runtime.swarmLonePlayer()).build()
         );
 
         List<ActionButton> actions = List.of(
-                button("Aplicar", "Guarda cambios de combate", (view, target) -> {
+                button("Apply", "Save combat rules", (view, target) -> {
                     applyCombatInputs(view, runtime);
                     openCombat(target, runtime);
                 }),
-                button("Guardar y Volver", "Guarda y regresa al menu principal", (view, target) -> {
+                button("Save & Back", "Save and return to Crowd Director", (view, target) -> {
                     applyCombatInputs(view, runtime);
                     openSpawn(target, runtime);
                 })
         );
 
-        show(player, "Director — Combate", statusLine(player, runtime), inputs, actions, 2, backButton(runtime));
+        show(player, "Director — Combat", statusLine(player, runtime), inputs, actions, 2, backButton(runtime));
     }
 
     public static void openBehaviourView(Player player, NpcRuntime runtime) {
         int capMax = Math.max(1, Math.min(500, runtime.capacity()));
         List<DialogInput> inputs = List.of(
-                DialogInput.numberRange("speed", Component.text("Velocidad"), 0.25f, 3.0f)
+                DialogInput.numberRange("speed", Component.text("Movement Speed"), 0.25f, 3.0f)
                         .width(INPUT_WIDTH).step(0.05f).initial((float) clamp(runtime.movementSpeed(), 0.25, 3.0)).build(),
-                DialogInput.numberRange("head_tracking", Component.text("Fluidez de Aim"), 0.25f, 3.0f)
+                DialogInput.numberRange("head_tracking", Component.text("Aim Smoothness"), 0.25f, 3.0f)
                         .width(INPUT_WIDTH).step(0.05f).initial((float) clamp(runtime.headTracking(), 0.25, 3.0)).build(),
-                DialogInput.numberRange("visible_cap", Component.text("Limite Visible"), 1.0f, (float) capMax)
+                DialogInput.numberRange("visible_cap", Component.text("Visible Cap"), 1.0f, (float) capMax)
                         .width(INPUT_WIDTH).step(1.0f).initial((float) Math.max(1, Math.min(capMax, runtime.visibleCap()))).build(),
-                DialogInput.numberRange("bandwidth", Component.text("Frecuencia de Red"), 0.25f, 8.0f)
+                DialogInput.numberRange("bandwidth", Component.text("Update Rate"), 0.25f, 8.0f)
                         .width(INPUT_WIDTH).step(0.25f).initial((float) clamp(runtime.bandwidthMultiplier(), 0.25, 8.0)).build(),
-                DialogInput.bool("paused", Component.text("Pausar Simulacion")).initial(runtime.paused()).build(),
-                DialogInput.bool("nametags", Component.text("Mostrar Nametags")).initial(runtime.nametagsVisible()).build(),
-                DialogInput.bool("null_soldiers", Component.text("Estilo NULL Soldiers")).initial(runtime.nullSoldiers()).build(),
-                DialogInput.bool("debug_mode", Component.text("Modo Debug (HUD + Hitbox)")).initial(runtime.isDebugEnabled(player)).build(),
-                DialogInput.bool("hit_debug", Component.text("Log de Hits")).initial(runtime.hitDebugEnabled()).build()
+                DialogInput.bool("paused", Component.text("Pause Simulation")).initial(runtime.paused()).build(),
+                DialogInput.bool("nametags", Component.text("Show Name Tags")).initial(runtime.nametagsVisible()).build(),
+                DialogInput.bool("null_soldiers", Component.text("NULL Soldiers Style")).initial(runtime.nullSoldiers()).build(),
+                DialogInput.bool("debug_mode", Component.text("Debug Mode (HUD + Markers)")).initial(runtime.isDebugEnabled(player)).build(),
+                DialogInput.bool("hit_debug", Component.text("Hit Diagnostics Log")).initial(runtime.hitDebugEnabled()).build()
         );
 
         Component info = statusLine(player, runtime)
@@ -177,65 +177,65 @@ public final class DirectorDialog {
                 .append(Component.text(runtime.personalitySummary(), NamedTextColor.GRAY));
 
         List<ActionButton> actions = List.of(
-                button("Aplicar", "Guarda ajustes de vista y debug", (view, target) -> {
+                button("Apply", "Save view and debug settings", (view, target) -> {
                     applyBehaviourViewInputs(view, target, runtime);
                     openBehaviourView(target, runtime);
                 }),
-                button("Guardar y Volver", "Guarda y regresa al menu principal", (view, target) -> {
+                button("Save & Back", "Save and return to Crowd Director", (view, target) -> {
                     applyBehaviourViewInputs(view, target, runtime);
                     openSpawn(target, runtime);
                 })
         );
 
-        show(player, "Director — Vista & Debug", info, inputs, actions, 2, backButton(runtime));
+        show(player, "Director — View & Debug", info, inputs, actions, 2, backButton(runtime));
     }
 
     public static void openCrowd(Player player, NpcRuntime runtime) {
         Component header = statusLine(player, runtime)
                 .append(Component.newline())
-                .append(Component.text("Kit actual: " + runtime.selectedKitName(), NamedTextColor.GRAY));
+                .append(Component.text("Selected kit: " + runtime.selectedKitName(), NamedTextColor.GRAY));
 
         List<ActionButton> actions = List.of(
-                button("Todos: Wander", "Pone a los NPCs a caminar", (view, target) -> {
+                button("All: Wander", "Switch all living NPCs to Wander", (view, target) -> {
                     target.sendMessage("Wander: " + runtime.setAllModes(CrowdSpawner.WANDER_MODE));
                     openCrowd(target, runtime);
                 }),
-                button("Todos: PvP", "Pone a los NPCs a pelear", (view, target) -> {
+                button("All: PvP", "Switch all living NPCs to PvP", (view, target) -> {
                     target.sendMessage("PvP: " + runtime.setAllModes(CrowdSpawner.PVP_MODE));
                     openCrowd(target, runtime);
                 }),
-                button("Todos: Neutral", "Solo responden si los atacan", (view, target) -> {
+                button("All: Neutral", "Switch all living NPCs to Neutral", (view, target) -> {
                     target.sendMessage("Neutral: " + runtime.setAllModes(CrowdSpawner.NEUTRAL_MODE));
                     openCrowd(target, runtime);
                 }),
-                button("Llamarlos Aqui", "Caminan hacia tu posicion actual", (view, target) -> {
-                    target.sendMessage("En camino: " + runtime.gather(target.getLocation()) + " NPCs.");
+                button("Call Here", "Make living NPCs walk toward you", (view, target) -> {
+                    target.sendMessage("Routing " + runtime.gather(target.getLocation()) + " NPCs.");
                     openCrowd(target, runtime);
                 }),
-                button("Curar a Todos", "Restaura toda su vida", (view, target) -> {
-                    target.sendMessage("Curados: " + runtime.healAll());
+                button("Heal All", "Restore full health and clear debuffs", (view, target) -> {
+                    target.sendMessage("Healed: " + runtime.healAll());
                     openCrowd(target, runtime);
                 }),
-                button("Aplicar Kit a Todos", "Equipa " + runtime.selectedKitName() + " a todos", (view, target) -> {
+                button("Apply Selected Kit", "Equip " + runtime.selectedKitName() + " on all NPCs", (view, target) -> {
                     runtime.applySelectedKitToAll();
                     openCrowd(target, runtime);
                 }),
-                button("Dañar Cercanos (16m)", "Aplica 4 de daño a NPCs en 16 bloques", (view, target) -> {
-                    target.sendMessage("Dañados: " + runtime.damageActors(target.getLocation(), 16, 4.0f, DamageKind.MAGIC));
+                button("Damage Nearby (16m)", "Deal 4 magic damage within 16 blocks", (view, target) -> {
+                    target.sendMessage("Damaged: " + runtime.damageActors(target.getLocation(), 16, 4.0f, DamageKind.MAGIC));
                     openCrowd(target, runtime);
                 }),
-                button("Matar Cercanos (16m)", "Elimina NPCs en 16 bloques", (view, target) -> {
-                    target.sendMessage("Muertos: " + runtime.damageActors(target.getLocation(), 16, Float.MAX_VALUE, DamageKind.KILL));
+                button("Kill Nearby (16m)", "Kill NPCs within 16 blocks", (view, target) -> {
+                    target.sendMessage("Killed: " + runtime.damageActors(target.getLocation(), 16, Float.MAX_VALUE, DamageKind.KILL));
                     openCrowd(target, runtime);
                 }),
-                button("Matar a Todos...", "Pide confirmacion", (view, target) ->
-                        confirmAction(target, "Matar a Todos", "Matar a todos los NPCs vivos con drops?",
+                button("Kill All...", "Confirm killing every living NPC", (view, target) ->
+                        confirmAction(target, "Kill All NPCs", "Kill all living NPCs with death drops?",
                                 () -> {
-                                    target.sendMessage("Muertos: " + runtime.damageActors(null, 0, Float.MAX_VALUE, DamageKind.KILL));
+                                    target.sendMessage("Killed: " + runtime.damageActors(null, 0, Float.MAX_VALUE, DamageKind.KILL));
                                     openCrowd(target, runtime);
                                 }, () -> openCrowd(target, runtime))),
-                button("Borrar a Todos...", "Pide confirmacion", (view, target) ->
-                        confirmAction(target, "Borrar a Todos", "Eliminar todos los NPCs inmediatamente?",
+                button("Clear All...", "Confirm removing every NPC", (view, target) ->
+                        confirmAction(target, "Clear All NPCs", "Remove all NPCs immediately?",
                                 () -> {
                                     runtime.clear();
                                     openCrowd(target, runtime);
@@ -256,69 +256,69 @@ public final class DirectorDialog {
                 entries.add(SingleOptionDialogInput.OptionEntry.create(profile,
                         Component.text(profile + " (" + stock + ")"), i == 0));
             }
-            inputs.add(DialogInput.singleOption("profile", Component.text("Perfil NULL"), entries)
+            inputs.add(DialogInput.singleOption("profile", Component.text("NULL Profile"), entries)
                     .width(INPUT_WIDTH).labelVisible(true).build());
         }
-        inputs.add(DialogInput.numberRange("profile_count", Component.text("Cantidad"), 1.0f, 50.0f)
+        inputs.add(DialogInput.numberRange("profile_count", Component.text("Count"), 1.0f, 50.0f)
                 .width(INPUT_WIDTH).step(1.0f).initial(1.0f).build());
-        inputs.add(DialogInput.bool("ally", Component.text("Eres Aliado"))
+        inputs.add(DialogInput.bool("ally", Component.text("You Are Ally"))
                 .initial(runtime.summoner().isAlly(player.getUniqueId())).build());
 
         List<ActionButton> actions = new ArrayList<>();
         if (!profiles.isEmpty()) {
-            actions.add(button("Spawn Perfil", "Spawnea el perfil seleccionado", (view, target) -> {
+            actions.add(button("Spawn Profile", "Spawn the selected NULL profile", (view, target) -> {
                 applyAlly(view, target, runtime);
                 String key = chosenProfile(view, profiles);
                 int count = Math.max(1, Math.min(50, Math.round(orDefault(view.getFloat("profile_count"), 1.0f))));
                 target.performCommand("npctest profile spawn " + key + " " + count);
                 openNull(target, runtime);
             }));
-            actions.add(button("Convertir Cercano", "Convierte el NPC mas cercano", (view, target) -> {
+            actions.add(button("Convert Nearest", "Convert nearest NPC to this profile", (view, target) -> {
                 applyAlly(view, target, runtime);
                 target.performCommand("npctest profile convert " + chosenProfile(view, profiles) + " 1");
                 openNull(target, runtime);
             }));
-            actions.add(button("Dar Varita (5)", "Varita para invocar escuadron", (view, target) -> {
+            actions.add(button("Give Rod (5)", "Give a summoning rod for squad of 5", (view, target) -> {
                 applyAlly(view, target, runtime);
                 target.performCommand("npctest rod " + chosenProfile(view, profiles) + " 5");
                 openNull(target, runtime);
             }));
         }
-        actions.add(button("Guardar Aliado", "Actualiza tu estado de aliado", (view, target) -> {
+        actions.add(button("Save Ally", "Update your ally status", (view, target) -> {
             applyAlly(view, target, runtime);
             openNull(target, runtime);
         }));
-        actions.add(button("Orden: Free", "Actuan libremente", (view, target) -> {
+        actions.add(button("Order: Free", "Act freely", (view, target) -> {
             target.performCommand("npctest order free");
             openNull(target, runtime);
         }));
-        actions.add(button("Orden: Hold", "Se detienen quietos", (view, target) -> {
+        actions.add(button("Order: Hold", "Stand still and watch", (view, target) -> {
             target.performCommand("npctest order hold");
             openNull(target, runtime);
         }));
-        actions.add(button("Orden: Formar Aqui", "Forman filas detras tuyo", (view, target) -> {
+        actions.add(button("Order: Fall In", "Form ranks behind you", (view, target) -> {
             target.performCommand("npctest order form");
             openNull(target, runtime);
         }));
-        actions.add(button("Orden: Seguir", "Marchan detras tuyo", (view, target) -> {
+        actions.add(button("Order: Follow", "March behind you", (view, target) -> {
             target.performCommand("npctest order follow");
             openNull(target, runtime);
         }));
-        actions.add(button("Orden: Marchar", "Caminan hacia donde miras", (view, target) -> {
+        actions.add(button("Order: March", "March to looked block", (view, target) -> {
             target.closeDialog();
             target.performCommand("npctest order march");
         }));
-        actions.add(button("Orden: Arrodillar", "Se arrodillan hacia ti", (view, target) -> {
+        actions.add(button("Order: Kneel", "Ranked NULL kneel to you", (view, target) -> {
             target.performCommand("npctest order kneel " + target.getName());
             openNull(target, runtime);
         }));
-        actions.add(button("Orden: Atacar Cercano", "Atacan al jugador enemigo cercano", (view, target) -> {
+        actions.add(button("Order: Attack Nearest", "Attack nearest non-ally player", (view, target) -> {
             Player victim = nearestOtherPlayer(target, runtime, true);
-            if (victim == null) target.sendMessage("No hay otro jugador objetivo.");
+            if (victim == null) target.sendMessage("There is nobody else to set them on.");
             else target.performCommand("npctest order attack " + victim.getName());
             openNull(target, runtime);
         }));
-        actions.add(button("Spoke, Cañones & Scripts", "Acciones especiales y cinematicas", (view, target) -> {
+        actions.add(button("Spoke, Cannons & Scripts", "Special commands and scenes", (view, target) -> {
             applyAlly(view, target, runtime);
             openNullSpecial(target, runtime);
         }));
@@ -328,51 +328,51 @@ public final class DirectorDialog {
 
     public static void openNullSpecial(Player player, NpcRuntime runtime) {
         List<ActionButton> actions = List.of(
-                button("Spoke: Watch", "Vigila al jugador cercano", (view, target) -> {
+                button("Spoke: Watch", "Stalk nearest player peacefully", (view, target) -> {
                     target.performCommand("npctest spoke watch");
                     openNullSpecial(target, runtime);
                 }),
-                button("Spoke: Duel", "Duelo mientras los NULL hacen anillo", (view, target) -> {
+                button("Spoke: Duel", "Duel while NULL form a ring", (view, target) -> {
                     Player victim = nearestOtherPlayer(target, runtime, false);
                     target.performCommand("npctest spoke duel " + (victim == null ? target.getName() : victim.getName()));
                     openNullSpecial(target, runtime);
                 }),
-                button("Spoke: Stand Down", "Libera a Spoke de su orden", (view, target) -> {
+                button("Spoke: Stand Down", "Release Spoke from order", (view, target) -> {
                     target.performCommand("npctest spoke free");
                     openNullSpecial(target, runtime);
                 }),
-                button("Wither Strike (Real)", "Ataque wither donde miras", (view, target) -> {
+                button("Wither Strike (Real)", "Gameplay wither cannon where looking", (view, target) -> {
                     target.closeDialog();
                     target.performCommand("npctest cannon wither 40 gameplay");
                 }),
-                button("Wither Strike (Show)", "Solo visual donde miras", (view, target) -> {
+                button("Wither Strike (Show)", "Cinematic wither strike where looking", (view, target) -> {
                     target.closeDialog();
                     target.performCommand("npctest cannon wither 40 cinematic");
                 }),
-                button("Drop Wardens", "Lanza 3 wardens donde miras", (view, target) -> {
+                button("Drop Wardens", "Drop 3 wardens where looking", (view, target) -> {
                     target.closeDialog();
                     target.performCommand("npctest cannon mob warden 3");
                 }),
-                button("Limpiar Cañones", "Detiene cañones activos", (view, target) -> {
+                button("Clear Cannons", "Stand down all active cannons", (view, target) -> {
                     target.performCommand("npctest cannon clear");
                     openNullSpecial(target, runtime);
                 }),
-                button("Script: Army", "Ejecuta script army", (view, target) -> {
+                button("Script: Army", "Run army entrance script", (view, target) -> {
                     target.closeDialog();
                     target.performCommand("npctest script run army");
                 }),
-                button("Script: Duel", "Ejecuta script duel", (view, target) -> {
+                button("Script: Duel", "Run duel scene script", (view, target) -> {
                     target.closeDialog();
                     target.performCommand("npctest script run duel");
                 }),
-                button("Script: Entrance", "Ejecuta entrance.yml donde miras", (view, target) -> {
+                button("Script: Entrance", "Run scripts/entrance.yml", (view, target) -> {
                     target.closeDialog();
                     target.performCommand("npctest script run entrance");
                 })
         );
 
-        ActionButton backNull = button("Atras", "Volver a The NULL", (view, target) -> openNull(target, runtime));
-        show(player, "The NULL — Especiales", statusLine(player, runtime), List.of(), actions, 2, backNull);
+        ActionButton backNull = button("Back", "Return to The NULL", (view, target) -> openNull(target, runtime));
+        show(player, "The NULL — Specials", statusLine(player, runtime), List.of(), actions, 2, backNull);
     }
 
     private static void applySpawnInputs(DialogResponseView view, NpcRuntime runtime) {
@@ -489,10 +489,10 @@ public final class DirectorDialog {
 
     private static Component statusLine(Player player, NpcRuntime runtime) {
         String summary = String.format(Locale.ROOT,
-                "NPCs %d/%d  •  Visibles %d  •  %.2f ms  •  %d KB/s",
+                "NPCs %d/%d  •  Visible %d  •  %.2f ms  •  %d KB/s",
                 runtime.actorCount(), runtime.capacity(), runtime.visibleCount(player),
                 runtime.lastTickNanos() / 1.0e6, runtime.bytesPerSecond(player) / 1024);
-        String flags = (runtime.paused() ? "PAUSADO" : "ACTIVO")
+        String flags = (runtime.paused() ? "PAUSED" : "RUNNING")
                 + "  •  Debug " + (runtime.isDebugEnabled(player) ? "ON" : "OFF");
         return Component.text(summary, NamedTextColor.AQUA)
                 .append(Component.newline())
@@ -500,8 +500,8 @@ public final class DirectorDialog {
     }
 
     private static void confirmAction(Player player, String title, String message, Runnable onYes, Runnable onNo) {
-        ActionButton yes = button("Confirmar", null, (view, target) -> onYes.run());
-        ActionButton no = button("Cancelar", null, (view, target) -> onNo.run());
+        ActionButton yes = button("Confirm", null, (view, target) -> onYes.run());
+        ActionButton no = button("Cancel", null, (view, target) -> onNo.run());
         Dialog dialog = Dialog.create(builder -> builder.empty()
                 .base(DialogBase.builder(Component.text(title))
                         .pause(false)
@@ -528,7 +528,7 @@ public final class DirectorDialog {
     }
 
     private static ActionButton backButton(NpcRuntime runtime) {
-        return button("Volver", "Regresar al menu principal", (view, target) -> openSpawn(target, runtime));
+        return button("Back", "Return to main menu", (view, target) -> openSpawn(target, runtime));
     }
 
     private static ActionButton closeButton(String label) {

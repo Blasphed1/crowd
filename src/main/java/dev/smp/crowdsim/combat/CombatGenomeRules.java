@@ -34,7 +34,7 @@ public final class CombatGenomeRules {
 
     public static boolean isFallingStrike(CrowdState state, int actor) {
         return CombatHitRules.isCritical(1.0f, (state.flags[actor] & CrowdState.GROUNDED) != 0,
-                state.fallDistance[actor], false, false, false, false,
+                state.fallDistance[actor], false, false, false, state.blindnessTicks[actor] > 0,
                 (state.flags[actor] & CrowdState.SPRINTING) != 0);
     }
 
@@ -54,14 +54,15 @@ public final class CombatGenomeRules {
         float base = state.loadoutId[actor] >= 0
                 ? state.weaponDamageByHotbar[weapon]
                 : (state.attackDamage[actor] > 0.0f ? state.attackDamage[actor] : 1.0f);
-        float strengthBonus = state.strengthTicks[actor] > 0 ? 3.0f : 0.0f;
-        float raw = base + strengthBonus;
+        float strengthBonus = state.strengthTicks[actor] > 0 ? 3.0f * (state.strengthAmplifier[actor] + 1) : 0.0f;
+        float weaknessPenalty = state.weaknessTicks[actor] > 0 ? 4.0f * (state.weaknessAmplifier[actor] + 1) : 0.0f;
+        float raw = Math.max(0.0f, base + strengthBonus - weaknessPenalty);
         float charge = swingCharge(state, actor);
         if (charge <= 0.9f) return raw * (0.2f + 0.8f * charge * charge);
         if (!isFallingStrike(state, actor)) return raw;
         float critExtra = (state.loadoutId[actor] >= 0 ? state.weaponCritBonusByHotbar[weapon] : base * 0.5f)
                 + strengthBonus * 0.5f;
-        return raw + critExtra;
+        return Math.max(0.0f, raw + critExtra);
     }
 
     public static void equipTotems(CrowdState state, int actor, boolean offhandTotem, int hotbarTotems) {        boolean drawn = !offhandTotem && hotbarTotems > 0;

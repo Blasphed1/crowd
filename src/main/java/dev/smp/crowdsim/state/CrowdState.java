@@ -259,6 +259,9 @@ public final class CrowdState {
     public static final int BUFF_STRENGTH = 1, BUFF_SPEED = 2, BUFF_FIRE = 4;
     public final byte[] buffMask, buffsCarried, buffKind;
     public final int[] buffsUsed, buffTimer, strengthTicks, speedTicks;
+    public final byte[] strengthAmplifier, speedAmplifier;
+    public final int[] slownessTicks, weaknessTicks, jumpBoostTicks, hasteTicks, miningFatigueTicks, slowFallingTicks, blindnessTicks;
+    public final byte[] slownessAmplifier, weaknessAmplifier, jumpBoostAmplifier, hasteAmplifier, miningFatigueAmplifier;
 
     public final int[] guarding;
 
@@ -457,6 +460,20 @@ public final class CrowdState {
         buffTimer = new int[paddedCapacity];
         strengthTicks = new int[paddedCapacity];
         speedTicks = new int[paddedCapacity];
+        strengthAmplifier = new byte[paddedCapacity];
+        speedAmplifier = new byte[paddedCapacity];
+        slownessTicks = new int[paddedCapacity];
+        weaknessTicks = new int[paddedCapacity];
+        jumpBoostTicks = new int[paddedCapacity];
+        hasteTicks = new int[paddedCapacity];
+        miningFatigueTicks = new int[paddedCapacity];
+        slowFallingTicks = new int[paddedCapacity];
+        blindnessTicks = new int[paddedCapacity];
+        slownessAmplifier = new byte[paddedCapacity];
+        weaknessAmplifier = new byte[paddedCapacity];
+        jumpBoostAmplifier = new byte[paddedCapacity];
+        hasteAmplifier = new byte[paddedCapacity];
+        miningFatigueAmplifier = new byte[paddedCapacity];
         rocketsCarried = new byte[paddedCapacity];
         rocketsUsed = new int[paddedCapacity];
         diveTimer = new int[paddedCapacity];
@@ -687,6 +704,20 @@ public final class CrowdState {
         System.arraycopy(source.buffTimer, 0, buffTimer, 0, used);
         System.arraycopy(source.strengthTicks, 0, strengthTicks, 0, used);
         System.arraycopy(source.speedTicks, 0, speedTicks, 0, used);
+        System.arraycopy(source.strengthAmplifier, 0, strengthAmplifier, 0, used);
+        System.arraycopy(source.speedAmplifier, 0, speedAmplifier, 0, used);
+        System.arraycopy(source.slownessTicks, 0, slownessTicks, 0, used);
+        System.arraycopy(source.weaknessTicks, 0, weaknessTicks, 0, used);
+        System.arraycopy(source.jumpBoostTicks, 0, jumpBoostTicks, 0, used);
+        System.arraycopy(source.hasteTicks, 0, hasteTicks, 0, used);
+        System.arraycopy(source.miningFatigueTicks, 0, miningFatigueTicks, 0, used);
+        System.arraycopy(source.slowFallingTicks, 0, slowFallingTicks, 0, used);
+        System.arraycopy(source.blindnessTicks, 0, blindnessTicks, 0, used);
+        System.arraycopy(source.slownessAmplifier, 0, slownessAmplifier, 0, used);
+        System.arraycopy(source.weaknessAmplifier, 0, weaknessAmplifier, 0, used);
+        System.arraycopy(source.jumpBoostAmplifier, 0, jumpBoostAmplifier, 0, used);
+        System.arraycopy(source.hasteAmplifier, 0, hasteAmplifier, 0, used);
+        System.arraycopy(source.miningFatigueAmplifier, 0, miningFatigueAmplifier, 0, used);
         System.arraycopy(source.rocketsCarried, 0, rocketsCarried, 0, used);
         System.arraycopy(source.rocketsUsed, 0, rocketsUsed, 0, used);
         System.arraycopy(source.diveTimer, 0, diveTimer, 0, used);

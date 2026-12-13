@@ -92,7 +92,9 @@ public final class HumanMovementKernel {
     public static final int CART_TICKS = 20;    private static final int CART_PAUSE_TICKS = 100;
 
     private static final int SKIP_BACK_COOLDOWN = 5;
-    private static final double HOP_FROM = 5.0, HOP_SPEED = 5.6;
+    private static final double WALK_SPEED = 4.317;
+    private static final double SPRINT_SPEED = 5.612;
+    private static final double HOP_FROM = 5.0, HOP_SPEED = SPRINT_SPEED;
     private static final double WEAVE_FROM = 6.0, WEAVE_SPEED = 2.8;
     private static final double SHOOT_FROM = 8.0, SHOOT_TO = 30.0, SHOOT_CANCEL = 4.0;
     private static final int CROSSBOW_LOAD_TICKS = 25, CROSSBOW_AIM_TICKS = 4;
@@ -163,22 +165,28 @@ public final class HumanMovementKernel {
         int stuck = Math.min(100, in.digStuck[actor] + 1);
         out.digStuck[actor] = (byte) stuck;
         if (stuck < DIG_AFTER) return false;
-        int timer = in.digTimer[actor];
-        if (timer > 0) {
-            out.digTimer[actor] = (byte) (timer - 1);
-            if (timer % 4 == 0) out.flags[actor] |= CrowdState.ANIMATE_INTENT;
-            if (timer == 1) out.damageEvents[actor] |= NpcDamage.EVENT_DIG;
-            return true;
-        }
         int[] cell = DigPlan.next((x, y, z) -> collision.isSolid(x, y, z), floorBlock(in.x[actor]), floorBlock(in.y[actor]),
                 floorBlock(in.z[actor]), foundTargetX - in.x[actor], foundTargetY - in.y[actor], foundTargetZ - in.z[actor]);
-        if (cell == null) return false;
+        if (cell == null) {
+            out.digTimer[actor] = 0;
+            return false;
+        }
         out.digX[actor] = cell[0];
         out.digY[actor] = cell[1];
         out.digZ[actor] = cell[2];
-        out.digCharged[actor] = 0;
-        out.digTimer[actor] = (byte) digTicks;
-        out.flags[actor] |= CrowdState.ANIMATE_INTENT;
+        out.digTimer[actor] = 1;
+        // Aim smoothly toward the block currently being mined.
+        double aimX = cell[0] + 0.5 - in.x[actor];
+        double aimY = cell[1] + 0.5 - (in.y[actor] + 1.62);
+        double aimZ = cell[2] + 0.5 - in.z[actor];
+        double flat = Math.hypot(aimX, aimZ);
+        if (flat > 1.0e-5) {
+            out.desiredYaw[actor] = (float) Math.toDegrees(Math.atan2(-aimX, aimZ));
+            out.desiredPitch[actor] = (float) -Math.toDegrees(Math.atan2(aimY, flat));
+        }
+        if (out.itemUseState[actor] == 0 && (stuck & 3) == 0) {
+            out.flags[actor] |= CrowdState.ANIMATE_INTENT;
+        }
         return true;
     }
     private int arrows;
@@ -418,9 +426,15 @@ public final class HumanMovementKernel {
             out.buffTimer[actor] = throwing > 1 ? throwing - 1 : -BUFF_PAUSE_TICKS;
             if (throwing == 1) {
                 int kind = in.buffKind[actor];
-                if (kind == CrowdState.BUFF_STRENGTH) out.strengthTicks[actor] = BUFF_LASTS;
-                else if (kind == CrowdState.BUFF_SPEED) out.speedTicks[actor] = BUFF_LASTS;
-                else out.fireResistTicks[actor] = BUFF_LASTS;
+                if (kind == CrowdState.BUFF_STRENGTH) {
+                    out.strengthTicks[actor] = BUFF_LASTS;
+                    out.strengthAmplifier[actor] = 1;
+                } else if (kind == CrowdState.BUFF_SPEED) {
+                    out.speedTicks[actor] = BUFF_LASTS;
+                    out.speedAmplifier[actor] = 1;
+                } else {
+                    out.fireResistTicks[actor] = BUFF_LASTS;
+                }
                 out.buffsUsed[actor]++;
                 out.damageEvents[actor] |= NpcDamage.EVENT_POT;
             }
@@ -435,7 +449,10 @@ public final class HumanMovementKernel {
     private void updateActor(CrowdState in, CrowdState out, int actor, int activeCount, float dt, long tick,
                              CollisionWorldCache[] collisionWorlds, PlayerSnapshot players, int playerCount) {
         double normal = movementSpeed;
-        if (in.speedTicks[actor] > 0) movementSpeed = normal * 1.2;
+        double effectMult = 1.0;
+        if (in.speedTicks[actor] > 0) effectMult *= 1.0 + 0.2 * (in.speedAmplifier[actor] + 1);
+        if (in.slownessTicks[actor] > 0) effectMult *= Math.max(0.0, 1.0 - 0.15 * (in.slownessAmplifier[actor] + 1));
+        movementSpeed = normal * effectMult;
         try {
             updateActorBody(in, out, actor, activeCount, dt, tick, collisionWorlds, players, playerCount);
         } finally {
@@ -1053,7 +1070,7 @@ public final class HumanMovementKernel {
                 speed = 0.0;
                 out.flags[actor] &= ~CrowdState.SPRINTING;
             } else if (hunting) {
-                speed = 5.6 * movementSpeed;
+                speed = SPRINT_SPEED * movementSpeed;
                 out.flags[actor] |= CrowdState.SPRINTING;
             } else if (!hasCombatTarget) {
                 if (wanderActor && distance > 6.0 && in.wanderPauseTicks[actor] <= 0
@@ -1061,9 +1078,9 @@ public final class HumanMovementKernel {
                     out.flags[actor] |= CrowdState.SPRINTING;
                 }
                 speed = (wanderActor
-                        ? ((in.flags[actor] & CrowdState.CROUCHING) != 0 ? 1.3
-                        : (out.flags[actor] & CrowdState.SPRINTING) != 0 ? 5.6 : 4.3)
-                        : distance > 4.0 ? 5.6 : 4.3) * movementSpeed;
+                        ? ((in.flags[actor] & CrowdState.CROUCHING) != 0 ? 1.295
+                        : (out.flags[actor] & CrowdState.SPRINTING) != 0 ? SPRINT_SPEED : WALK_SPEED)
+                        : distance > 4.0 ? SPRINT_SPEED : WALK_SPEED) * movementSpeed;
                 if (!wanderActor && distance > 4.0) out.flags[actor] |= CrowdState.SPRINTING;
                 if (wanderActor && in.wanderPauseTicks[actor] > 0) speed = 0.0;
             } else {
@@ -1073,11 +1090,11 @@ public final class HumanMovementKernel {
                     speed = 2.2;
                     out.flags[actor] &= ~CrowdState.SPRINTING;
                 } else if (distance > (pressing || targetBusy ? reach : reach + 0.5)) {
-                    speed = 5.6;
+                    speed = SPRINT_SPEED;
                     out.flags[actor] |= CrowdState.SPRINTING;
                 } else if (distance > closeTo) {
 
-                    speed = (in.flags[actor] & CrowdState.SPRINTING) != 0 ? 5.6 : 4.3;
+                    speed = (in.flags[actor] & CrowdState.SPRINTING) != 0 ? SPRINT_SPEED : WALK_SPEED;
                 } else {
                     speed = distance < 1.6 ? -1.5 : 0.0;
                     out.flags[actor] &= ~CrowdState.SPRINTING;
@@ -1265,7 +1282,7 @@ public final class HumanMovementKernel {
         moveX += separationX * 1.7;
         moveZ += separationZ * 1.7;
         double moveLength = Math.sqrt(moveX * moveX + moveZ * moveZ);
-        double topSpeed = ((out.flags[actor] & CrowdState.SPRINTING) != 0 ? 5.6 : 4.3) * movementSpeed;
+        double topSpeed = ((out.flags[actor] & CrowdState.SPRINTING) != 0 ? SPRINT_SPEED : WALK_SPEED) * movementSpeed;
         if (moveLength > topSpeed) {
             moveX = moveX / moveLength * topSpeed;
             moveZ = moveZ / moveLength * topSpeed;
@@ -1356,6 +1373,9 @@ public final class HumanMovementKernel {
         boolean grounded = (out.flags[actor] & CrowdState.GROUNDED) != 0;
         boolean knocked = out.knockbackTicks[actor] > 0;
 
+        if (in.blindnessTicks[actor] > 0 || (in.slownessTicks[actor] > 0 && in.slownessAmplifier[actor] >= 6)) {
+            out.flags[actor] &= ~CrowdState.SPRINTING;
+        }
         int swingStyle = hasCombatTarget ? Math.floorMod(in.entityId[actor] + in.swings[actor], 3) : -1;
         boolean critPlanned = swingStyle == 1 && !healing && !potting && !carting && !knocked;
         boolean sprintPlanned = swingStyle == 2 && !healing && !potting && !carting && !knocked;
@@ -1403,7 +1423,11 @@ public final class HumanMovementKernel {
             SkillTier tier = SkillTier.of(in, actor);
             int late = tier == null ? 0
                     : (int) Math.floorMod(in.entityId[actor] * 31L + tick * 17L, tier.hesitationTicks() + 1L);
-            out.attackCooldown[actor] = Math.max(1, out.attackCooldownPeriod[actor]) + late;
+            double hasteMult = 1.0
+                    + (in.hasteTicks[actor] > 0 ? 0.1 * (in.hasteAmplifier[actor] + 1) : 0.0)
+                    - (in.miningFatigueTicks[actor] > 0 ? 0.1 * (in.miningFatigueAmplifier[actor] + 1) : 0.0);
+            int baseCd = Math.max(1, (int) Math.round(out.attackCooldownPeriod[actor] / Math.max(0.2, hasteMult)));
+            out.attackCooldown[actor] = baseCd + late;
             out.quickDraw[actor] = (byte) (out.quickDraw[actor] > 0 ? -out.quickDraw[actor] : 0);
             out.flags[actor] |= CrowdState.ATTACK_INTENT;
             out.swings[actor] = (byte) (in.swings[actor] + 1);
@@ -1871,11 +1895,15 @@ public final class HumanMovementKernel {
 
     private static void trackFall(CollisionWorldCache collision, CrowdState in, CrowdState out, int actor) {
         double descent = Math.max(0.0, in.y[actor] - out.y[actor]);
-        if (collision != null && collision.isFluid(floorBlock(out.x[actor]), floorBlock(out.y[actor]),
+        if (in.slowFallingTicks[actor] > 0
+                || collision != null && collision.isFluid(floorBlock(out.x[actor]), floorBlock(out.y[actor]),
                 floorBlock(out.z[actor]))) {
             out.fallDistance[actor] = 0.0f;
         } else if ((out.flags[actor] & CrowdState.GROUNDED) != 0) {
             float total = (float) (in.fallDistance[actor] + descent);
+            if (in.jumpBoostTicks[actor] > 0) {
+                total = Math.max(0.0f, total - (in.jumpBoostAmplifier[actor] + 1.0f));
+            }
             if (total > 0.0f) out.landedFall[actor] = total;
             out.fallDistance[actor] = 0.0f;
         } else {

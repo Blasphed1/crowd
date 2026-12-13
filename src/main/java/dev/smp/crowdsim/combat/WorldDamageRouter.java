@@ -512,6 +512,49 @@ public final class WorldDamageRouter implements Listener {
             state.resistanceTicks[slot] = Math.max(state.resistanceTicks[slot], duration);
         } else if (type.equals(PotionEffectType.FIRE_RESISTANCE)) {
             state.fireResistTicks[slot] = Math.max(state.fireResistTicks[slot], duration);
+        } else if (type.equals(PotionEffectType.SPEED)) {
+            if (duration >= state.speedTicks[slot] || amplifier > state.speedAmplifier[slot]) {
+                state.speedAmplifier[slot] = (byte) amplifier;
+            }
+            state.speedTicks[slot] = Math.max(state.speedTicks[slot], duration);
+        } else if (type.equals(PotionEffectType.SLOWNESS)) {
+            if (duration >= state.slownessTicks[slot] || amplifier > state.slownessAmplifier[slot]) {
+                state.slownessAmplifier[slot] = (byte) amplifier;
+            }
+            state.slownessTicks[slot] = Math.max(state.slownessTicks[slot], duration);
+        } else if (type.equals(PotionEffectType.STRENGTH)) {
+            if (duration >= state.strengthTicks[slot] || amplifier > state.strengthAmplifier[slot]) {
+                state.strengthAmplifier[slot] = (byte) amplifier;
+            }
+            state.strengthTicks[slot] = Math.max(state.strengthTicks[slot], duration);
+        } else if (type.equals(PotionEffectType.WEAKNESS)) {
+            if (duration >= state.weaknessTicks[slot] || amplifier > state.weaknessAmplifier[slot]) {
+                state.weaknessAmplifier[slot] = (byte) amplifier;
+            }
+            state.weaknessTicks[slot] = Math.max(state.weaknessTicks[slot], duration);
+        } else if (type.equals(PotionEffectType.JUMP_BOOST)) {
+            if (duration >= state.jumpBoostTicks[slot] || amplifier > state.jumpBoostAmplifier[slot]) {
+                state.jumpBoostAmplifier[slot] = (byte) amplifier;
+            }
+            state.jumpBoostTicks[slot] = Math.max(state.jumpBoostTicks[slot], duration);
+        } else if (type.equals(PotionEffectType.HASTE)) {
+            if (duration >= state.hasteTicks[slot] || amplifier > state.hasteAmplifier[slot]) {
+                state.hasteAmplifier[slot] = (byte) amplifier;
+            }
+            state.hasteTicks[slot] = Math.max(state.hasteTicks[slot], duration);
+        } else if (type.equals(PotionEffectType.MINING_FATIGUE)) {
+            if (duration >= state.miningFatigueTicks[slot] || amplifier > state.miningFatigueAmplifier[slot]) {
+                state.miningFatigueAmplifier[slot] = (byte) amplifier;
+            }
+            state.miningFatigueTicks[slot] = Math.max(state.miningFatigueTicks[slot], duration);
+        } else if (type.equals(PotionEffectType.SLOW_FALLING)) {
+            state.slowFallingTicks[slot] = Math.max(state.slowFallingTicks[slot], duration);
+        } else if (type.equals(PotionEffectType.BLINDNESS)) {
+            state.blindnessTicks[slot] = Math.max(state.blindnessTicks[slot], duration);
+        } else if (type.equals(PotionEffectType.ABSORPTION)) {
+            float absorb = 4.0f * (amplifier + 1);
+            if (absorb > state.absorption[slot]) state.absorption[slot] = absorb;
+            state.absorptionTicks[slot] = Math.max(state.absorptionTicks[slot], duration);
         }
     }
 

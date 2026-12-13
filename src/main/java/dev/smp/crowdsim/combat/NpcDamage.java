@@ -148,6 +148,11 @@ public final class NpcDamage {
         state.windUsed[slot] = state.windTimer[slot] = 0;
         state.rocketsUsed[slot] = state.diveTimer[slot] = 0;
         state.buffsUsed[slot] = state.buffTimer[slot] = state.strengthTicks[slot] = state.speedTicks[slot] = 0;
+        state.strengthAmplifier[slot] = state.speedAmplifier[slot] = 0;
+        state.slownessTicks[slot] = state.weaknessTicks[slot] = state.jumpBoostTicks[slot] = 0;
+        state.hasteTicks[slot] = state.miningFatigueTicks[slot] = state.slowFallingTicks[slot] = state.blindnessTicks[slot] = 0;
+        state.slownessAmplifier[slot] = state.weaknessAmplifier[slot] = state.jumpBoostAmplifier[slot] = 0;
+        state.hasteAmplifier[slot] = state.miningFatigueAmplifier[slot] = 0;
         state.focusSlot[slot] = state.focusPlayerId[slot] = -1;
         state.scanCooldown[slot] = state.noticeTicks[slot] = state.unseenTicks[slot] = state.tacticTicks[slot] = 0;
         state.tactic[slot] = state.strafeMemory[slot] = state.shieldHabit[slot] = 0;
@@ -219,6 +224,13 @@ public final class NpcDamage {
         if (state.fireResistTicks[slot] > 0) state.fireResistTicks[slot]--;
         if (state.strengthTicks[slot] > 0) state.strengthTicks[slot]--;
         if (state.speedTicks[slot] > 0) state.speedTicks[slot]--;
+        if (state.slownessTicks[slot] > 0) state.slownessTicks[slot]--;
+        if (state.weaknessTicks[slot] > 0) state.weaknessTicks[slot]--;
+        if (state.jumpBoostTicks[slot] > 0) state.jumpBoostTicks[slot]--;
+        if (state.hasteTicks[slot] > 0) state.hasteTicks[slot]--;
+        if (state.miningFatigueTicks[slot] > 0) state.miningFatigueTicks[slot]--;
+        if (state.slowFallingTicks[slot] > 0) state.slowFallingTicks[slot]--;
+        if (state.blindnessTicks[slot] > 0) state.blindnessTicks[slot]--;
         if (state.cloudCooldown[slot] > 0) state.cloudCooldown[slot]--;
         if (state.absorptionTicks[slot] > 0 && --state.absorptionTicks[slot] == 0) state.absorption[slot] = 0.0f;
         if (state.regenTicks[slot] > 0) {
