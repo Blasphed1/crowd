@@ -59,6 +59,7 @@ public final class NpcDamage {
 
         if (state.health[slot] > 0.0f) return immune ? DIFFERENCE : DAMAGED;
         if (!kind.bypassesInvulnerability() && CombatGenomeRules.popTotem(state, slot)) {
+            state.invisible[slot] = 0;
             applyTotemEffects(state, slot);
             state.damageEvents[slot] |= EVENT_TOTEM;
             return immune ? DIFFERENCE : TOTEM;
@@ -180,6 +181,8 @@ public final class NpcDamage {
         state.scripted[slot] = 0;
         state.windUsed[slot] = state.windTimer[slot] = 0;
         state.rocketsUsed[slot] = state.diveTimer[slot] = 0;
+        state.stunSlamPending[slot] = 0;
+        state.invisible[slot] = (byte) (state.innateInvis[slot] != 0 && state.totemCharges[slot] > 0 ? 1 : 0);
         state.buffsUsed[slot] = state.buffTimer[slot] = state.strengthTicks[slot] = state.speedTicks[slot] = 0;
         state.strengthAmplifier[slot] = state.speedAmplifier[slot] = 0;
         state.slownessTicks[slot] = state.weaknessTicks[slot] = state.jumpBoostTicks[slot] = 0;

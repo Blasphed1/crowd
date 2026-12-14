@@ -107,8 +107,13 @@ public final class NmsPacketFactory {
     }
 
     public Packet<?> gliding(int entityId, boolean gliding) {
+        return gliding(entityId, gliding, false);
+    }
+
+    public Packet<?> gliding(int entityId, boolean gliding, boolean invisible) {
+        byte flags = (byte) ((gliding ? 0x80 : 0) | (invisible ? 0x20 : 0));
         return new ClientboundSetEntityDataPacket(entityId, List.of(
-                SynchedEntityData.DataValue.create(SHARED_FLAGS, (byte) (gliding ? 0x80 : 0)),
+                SynchedEntityData.DataValue.create(SHARED_FLAGS, flags),
                 SynchedEntityData.DataValue.create(POSE, gliding ? Pose.FALL_FLYING : Pose.STANDING)));
     }
 
@@ -134,7 +139,11 @@ public final class NmsPacketFactory {
     }
 
     public Packet<?> sharedFlags(int entityId, boolean onFire, boolean crouching, boolean sprinting) {
-        byte flags = (byte) ((onFire ? 0x01 : 0) | (crouching ? 0x02 : 0) | (sprinting ? 0x08 : 0));
+        return sharedFlags(entityId, onFire, crouching, sprinting, false);
+    }
+
+    public Packet<?> sharedFlags(int entityId, boolean onFire, boolean crouching, boolean sprinting, boolean invisible) {
+        byte flags = (byte) ((onFire ? 0x01 : 0) | (crouching ? 0x02 : 0) | (sprinting ? 0x08 : 0) | (invisible ? 0x20 : 0));
         return new ClientboundSetEntityDataPacket(entityId, List.of(
                 SynchedEntityData.DataValue.create(SHARED_FLAGS, flags)));
     }

@@ -430,10 +430,12 @@ public final class NpcRuntime {
             org.bukkit.World world = terrain.worldAt(state.worldIndex[slot]);
             if (world != null) {
                 org.bukkit.Location at = new org.bukkit.Location(world, state.x[slot], state.y[slot], state.z[slot]);
-                boolean launch = (events & NpcDamage.EVENT_WIND) != 0;
-                world.playSound(at, launch ? org.bukkit.Sound.ENTITY_WIND_CHARGE_WIND_BURST
-                        : org.bukkit.Sound.ITEM_MACE_SMASH_GROUND_HEAVY, 1.0f, 1.0f);
-                if (launch) world.spawnParticle(org.bukkit.Particle.GUST_EMITTER_SMALL, at, 1);
+                if ((events & NpcDamage.EVENT_SMASH) != 0)
+                    world.playSound(at, org.bukkit.Sound.ITEM_MACE_SMASH_GROUND_HEAVY, 1.0f, 1.0f);
+                if ((events & NpcDamage.EVENT_WIND) != 0) {
+                    world.playSound(at, org.bukkit.Sound.ENTITY_WIND_CHARGE_WIND_BURST, 1.0f, 1.0f);
+                    world.spawnParticle(org.bukkit.Particle.GUST_EMITTER_SMALL, at, 1);
+                }
             }
         }
         if ((events & NpcDamage.EVENT_CRYSTAL) != 0 && state.crystalTimer[slot] > 0) layObsidian(state, slot);
@@ -1617,7 +1619,8 @@ public final class NpcRuntime {
         boolean burning = state.fireTicks[slot] > 0;
         boolean crouching = (state.flags[slot] & CrowdState.CROUCHING) != 0;
         boolean sprinting = (state.flags[slot] & CrowdState.SPRINTING) != 0;
-        byte mask = (byte) ((burning ? 0x01 : 0) | (crouching ? 0x02 : 0) | (sprinting ? 0x08 : 0));
+        boolean invisible = state.invisible[slot] != 0;
+        byte mask = (byte) ((burning ? 0x01 : 0) | (crouching ? 0x02 : 0) | (sprinting ? 0x08 : 0) | (invisible ? 0x20 : 0));
         if (mask == sharedFlagsSent[slot]) return;
         sharedFlagsSent[slot] = mask;
         int id = state.entityId[slot];
@@ -1625,7 +1628,7 @@ public final class NpcRuntime {
             Player viewer = viewers[v];
             if (viewer != null && viewer.isOnline() && viewerStates[v] != null
                     && viewerStates[v].isVisible(slot, id))
-                send(viewer, packets.sharedFlags(id, burning, crouching, sprinting));
+                send(viewer, packets.sharedFlags(id, burning, crouching, sprinting, invisible));
         }
     }
 
@@ -2146,9 +2149,11 @@ public final class NpcRuntime {
                 new org.bukkit.inventory.ItemStack(org.bukkit.Material.ELYTRA))
                 : ActorLoadoutPackets.shown(actorKits[slot].armorItem(1), glint);
         int id = state.entityId[slot];
+        boolean invisible = state.invisible[slot] != 0;
+        if (!out) sharedFlagsSent[slot] = -1;
         forViewersOf(state, slot, viewer -> {
             send(viewer, packets.chest(id, chest));
-            send(viewer, packets.gliding(id, out));
+            send(viewer, packets.gliding(id, out, invisible));
         });
     }
 
@@ -2667,11 +2672,15 @@ public final class NpcRuntime {
             state.knockbackByHotbar[base + hotbar] = (byte) kit.knockbackLevel(hotbar);
             state.sweepingEdgeByHotbar[base + hotbar] = (byte) kit.sweepingEdgeLevel(hotbar);
             state.densityByHotbar[base + hotbar] = (byte) Math.min(255, kit.densityLevel(hotbar));
+            state.windBurstByHotbar[base + hotbar] = (byte) Math.min(255, kit.windBurstLevel(hotbar));
             state.weaponKindByHotbar[base + hotbar] = kit.hotbarItemKind(hotbar);
         }
 
         int reserve = Math.max(0, supplies.totems() - (kit.offhandKind() == ItemKinds.TOTEM ? 1 : 0));
         CombatGenomeRules.equipTotems(state, slot, kit.offhandKind() == ItemKinds.TOTEM, reserve);
+        boolean wraithInvis = "wraith".equals(kit.name()) || (supplies.rockets() > 0 && hasMace(kit));
+        state.innateInvis[slot] = (byte) (wraithInvis ? 1 : 0);
+        state.invisible[slot] = (byte) (wraithInvis && state.totemCharges[slot] > 0 ? 1 : 0);
 
         if (kit.shield() && !kit.hotbarShield() && reserve > 0) state.hasShield[slot] = 0;
         int selected = state.hotbarSlot[slot] & 0xff;
@@ -3147,8 +3156,14 @@ public final class NpcRuntime {
             if (fallen) send(viewer, packets.deathPose(id));
             boolean burning = a.fireTicks[slot] > 0;
             boolean sprinting = (a.flags[slot] & CrowdState.SPRINTING) != 0;
-            if (burning || crouching || sprinting) {
-                send(viewer, packets.sharedFlags(id, burning, crouching, sprinting));
+            boolean invisible = a.invisible[slot] != 0;
+            if (burning || crouching || sprinting || invisible) {
+                send(viewer, packets.sharedFlags(id, burning, crouching, sprinting, invisible));
+            }
+            if (gliding.get(slot)) {
+                send(viewer, packets.chest(id, org.bukkit.craftbukkit.inventory.CraftItemStack.asNMSCopy(
+                        new org.bukkit.inventory.ItemStack(org.bukkit.Material.ELYTRA))));
+                send(viewer, packets.gliding(id, true, invisible));
             }
             if (!fallen || !dropsKit(a, slot)) {
                 send(viewer, actorLoadoutPackets[slot].initialEquipment());
@@ -3396,8 +3411,17 @@ public final class NpcRuntime {
                             target.stopUsingItem();
                             target.getCooldowns().addCooldown(net.minecraft.core.registries.BuiltInRegistries.ITEM
                                     .getKey(net.minecraft.world.item.Items.SHIELD), 100);
+                            player.getWorld().playSound(player.getLocation(), org.bukkit.Sound.ITEM_SHIELD_BREAK, 0.9f, 1.0f);
+                            if (state.stunSlamPending[i] != 0) target.invulnerableTime = 0;
                         }
                         continue;
+                    }
+                    if (blocking && state.weaponKindByHotbar[weaponIndex] == ItemKinds.AXE) {
+                        target.stopUsingItem();
+                        target.getCooldowns().addCooldown(net.minecraft.core.registries.BuiltInRegistries.ITEM
+                                .getKey(net.minecraft.world.item.Items.SHIELD), 100);
+                        player.getWorld().playSound(player.getLocation(), org.bukkit.Sound.ITEM_SHIELD_BREAK, 0.9f, 1.0f);
+                        if (state.stunSlamPending[i] != 0) target.invulnerableTime = 0;
                     }
                     thorns(target, i);
 
@@ -3405,6 +3429,20 @@ public final class NpcRuntime {
                     if (fireAspect > 0) target.igniteForSeconds(fireAspect * 4.0f);
 
                     org.bukkit.World bukkitWorld = player.getWorld();
+                    if ((state.damageEvents[i] & NpcDamage.EVENT_SMASH) != 0
+                            && state.weaponKindByHotbar[weaponIndex] == ItemKinds.MACE) {
+                        int wb = state.windBurstByHotbar[weaponIndex] & 0xff;
+                        if (wb > 0) {
+                            state.damageEvents[i] |= NpcDamage.EVENT_WIND;
+                            state.windLaunch[i] = state.y[i] + 1.0;
+                            double pushY = wb == 1 ? 0.95 : wb == 2 ? 1.30 : 1.65;
+                            KnockbackRules.push(state, i, 0.0, pushY, 0.0);
+                            double windMult = wb == 1 ? 1.2 : wb == 2 ? 1.75 : 2.2;
+                            double targetBoost = Math.min(1.4, 0.45 * windMult);
+                            target.push(0.0, targetBoost, 0.0);
+                            target.hurtMarked = true;
+                        }
+                    }
                     double yawRad = Math.toRadians(state.yaw[i]);
                     if (isCrit) {
                         bukkitWorld.playSound(player.getLocation(), org.bukkit.Sound.ENTITY_PLAYER_ATTACK_CRIT, 0.45f, 1.0f);

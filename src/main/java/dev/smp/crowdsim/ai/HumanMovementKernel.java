@@ -1830,9 +1830,11 @@ public final class HumanMovementKernel {
                 out.damageEvents[actor] |= NpcDamage.EVENT_ROCKET;
             }
         }
+        boolean stunPending = in.stunSlamPending[actor] != 0;
+        out.stunSlamPending[actor] = 0;
         boolean wasGliding = (in.flags[actor] & CrowdState.GLIDING) != 0;
-        boolean swapToMaceChest = hasTarget && !climbing
-                && (dist3d <= SWAP_MACE_AT || (!wasGliding && since > ROCKET_CLIMB_TICKS && dist3d <= 9.0));
+        boolean swapToMaceChest = stunPending || (hasTarget && !climbing
+                && (dist3d <= SWAP_MACE_AT || (!wasGliding && since > ROCKET_CLIMB_TICKS && dist3d <= 9.0)));
         if (swapToMaceChest) {
             out.flags[actor] &= ~CrowdState.GLIDING;
             if (mace >= 0 && (in.hotbarSlot[actor] & 0xff) != mace) {
@@ -1850,7 +1852,11 @@ public final class HumanMovementKernel {
         }
 
         double vy, speed;
-        if (climbing) {
+        if (stunPending && hasTarget) {
+            double aimDy = foundTargetY - in.y[actor];
+            vy = Math.max(-0.45, Math.min(-0.08, aimDy * 0.45));
+            speed = Math.min(1.2, flat * 0.7);
+        } else if (climbing) {
             vy = Math.min(1.50, Math.max(0.95, in.vy[actor] + 0.35));
             speed = Math.min(0.95, flat * 0.35);
         } else if (hasTarget && since < ROCKET_LONGEST) {
@@ -1875,7 +1881,8 @@ public final class HumanMovementKernel {
         out.vz[actor] = (float) (mz * 20.0);
         out.vy[actor] = (float) vy;
         double descent = Math.max(0.0, in.y[actor] - out.y[actor]);
-        out.fallDistance[actor] = vy < 0.0 ? (float) (in.fallDistance[actor] + descent) : 0.0f;
+        out.fallDistance[actor] = stunPending ? (float) (in.fallDistance[actor] + descent)
+                : (vy < 0.0 ? (float) (in.fallDistance[actor] + descent) : 0.0f);
         out.landedFall[actor] = 0.0f;
         if (hasTarget) {
             float yaw = (float) Math.toDegrees(Math.atan2(-dx, dz));
@@ -1888,14 +1895,32 @@ public final class HumanMovementKernel {
 
         boolean targetAirborne = foundTargetPlayerId >= 0 && players != null && isAirborneTarget(players, playerCount,
                 foundTargetPlayerId, in.worldIndex[actor], in.rank[actor]);
-        double swingReach = CombatHitRules.effectiveMeleeReach(0.25, targetAirborne,
+        double swingReach = stunPending ? 3.0 : CombatHitRules.effectiveMeleeReach(0.25, targetAirborne,
                 in.entityId[actor] * 31L + (in.swings[actor] & 0xff));
-        if (hasTarget && !climbing && mace >= 0 && in.attackCooldown[actor] <= 1 && out.fallDistance[actor] >= SMASH_FROM
+        if (hasTarget && (stunPending || (!climbing && in.attackCooldown[actor] <= 1)) && mace >= 0
+                && out.fallDistance[actor] >= SMASH_FROM
                 && CombatHitRules.withinReach(out.x[actor], out.y[actor] + 1.62, out.z[actor],
                 foundTargetX, foundTargetY, foundTargetZ, swingReach)
                 && Perception.canSee(collision, out.x[actor], out.y[actor], out.z[actor], foundTargetX, foundTargetY,
                 foundTargetZ)) {
             out.flags[actor] &= ~CrowdState.GLIDING;
+            boolean targetBlocking = foundTargetPlayerId >= 0
+                    ? (players != null && players.isBlocking(foundTargetPlayerId))
+                    : (foundTargetSlot >= 0 && in.itemUseState[foundTargetSlot] == 2
+                    && in.shieldDisabledTicks[foundTargetSlot] == 0);
+            int axeSlot = findItemKind(in, actor, ItemKinds.AXE);
+            if (!stunPending && targetBlocking && axeSlot >= 0 && wraithStunSlam(in.entityId[actor], in.swings[actor], tick)) {
+                if ((in.hotbarSlot[actor] & 0xff) != axeSlot) {
+                    out.hotbarSlot[actor] = (byte) axeSlot;
+                    out.dirtyEquipmentMask[actor] |= 1;
+                }
+                out.flags[actor] |= CrowdState.ATTACK_INTENT;
+                out.swings[actor] = (byte) (in.swings[actor] + 1);
+                out.stunSlamPending[actor] = 1;
+                out.attackCooldown[actor] = 0;
+                out.flags[actor] &= ~CrowdState.GROUNDED;
+                return;
+            }
             if ((out.hotbarSlot[actor] & 0xff) != mace) {
                 out.hotbarSlot[actor] = (byte) mace;
                 out.dirtyEquipmentMask[actor] |= 1;
@@ -1903,12 +1928,14 @@ public final class HumanMovementKernel {
             int weapon = actor * CrowdState.HOTBAR_SIZE + mace;
             out.attackCooldown[actor] = Math.max(1, (int) in.weaponCooldownByHotbar[weapon]);
             out.swings[actor] = (byte) (in.swings[actor] + 1);
-            if (wraithHits(in.entityId[actor], in.swings[actor], tick)) {
+            if (stunPending || wraithHits(in.entityId[actor], in.swings[actor], tick)) {
                 out.attackDamage[actor] = in.weaponDamageByHotbar[weapon]
                         + CombatHitRules.maceBonus(out.fallDistance[actor], in.densityByHotbar[weapon] & 0xff);
                 out.flags[actor] |= CrowdState.ATTACK_INTENT;
                 out.damageEvents[actor] |= NpcDamage.EVENT_SMASH;
-                out.vy[actor] = 0.3f;
+                int wb = in.windBurstByHotbar[weapon] & 0xff;
+                if (wb > 0) out.damageEvents[actor] |= NpcDamage.EVENT_WIND;
+                out.vy[actor] = wb > 0 ? 0.45f : 0.3f;
                 out.flags[actor] &= ~CrowdState.GROUNDED;
             } else {
                 out.flags[actor] |= CrowdState.ANIMATE_INTENT;
@@ -1925,6 +1952,14 @@ public final class HumanMovementKernel {
             out.fallDistance[actor] = 0.0f;
             out.vx[actor] = out.vy[actor] = out.vz[actor] = 0.0f;
         }
+    }
+
+    private static boolean wraithStunSlam(int entityId, byte swings, long tick) {
+        long h = (entityId * 0x517cc1b727220a95L) ^ ((swings & 0xffL) * 0x9E3779B97F4A7C15L) ^ (tick * 0xBF58476D1CE4E5B9L);
+        h ^= (h >>> 30);
+        h *= 0xBF58476D1CE4E5B9L;
+        h ^= (h >>> 27);
+        return Math.floorMod(h, 10) < 3;
     }
 
     private static boolean wraithHits(int entityId, byte swings, long tick) {
@@ -1985,6 +2020,7 @@ public final class HumanMovementKernel {
     private static void dropAttacks(CrowdState state, int actor) {
         state.pearlTimer[actor] = state.potTimer[actor] = state.cartTimer[actor] = state.bowTimer[actor] = 0;
         state.crystalTimer[actor] = state.windTimer[actor] = state.diveTimer[actor] = 0;
+        state.stunSlamPending[actor] = 0;
         if (state.crossbow[actor] == CrowdState.CROSSBOW_LOADING) state.crossbow[actor] = CrowdState.CROSSBOW_EMPTY;
     }
 
@@ -2666,6 +2702,16 @@ public final class HumanMovementKernel {
             int outcome = CombatRules.meleeHit(next, target, DamageKind.PLAYER_ATTACK, damage, attacker,
                     current.x[attacker], current.z[attacker], next.yaw[attacker], extra, 0);
             if (NpcDamage.landed(outcome)) {
+                if ((next.damageEvents[attacker] & NpcDamage.EVENT_SMASH) != 0
+                        && next.weaponKindByHotbar[weapon] == ItemKinds.MACE) {
+                    int wb = next.windBurstByHotbar[weapon] & 0xff;
+                    if (wb > 0) {
+                        next.damageEvents[attacker] |= NpcDamage.EVENT_WIND;
+                        next.windLaunch[attacker] = next.y[attacker] + 1.0;
+                        double pushY = wb == 1 ? 0.95 : wb == 2 ? 1.30 : 1.65;
+                        dev.smp.crowdsim.combat.KnockbackRules.push(next, attacker, 0.0, pushY, 0.0);
+                    }
+                }
                 next.flags[attacker] &= ~CrowdState.SPRINTING;
                 NpcDamage.ignite(next, target, 80 * (next.fireAspectByHotbar[weapon] & 0xff));
                 if (isCrit) next.damageEvents[attacker] |= NpcDamage.EVENT_CRIT;

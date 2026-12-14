@@ -542,8 +542,9 @@ kits:
       boots: {material: netherite_boots, enchants: {protection: 4, feather_falling: 4}, trim: {material: emerald, pattern: rib}}
     offhand: totem_of_undying
     hotbar:
-      - {material: mace, enchants: {density: 5}}
+      - {material: mace, enchants: {density: 5, wind_burst: 3}}
       - {material: netherite_sword, enchants: {sharpness: 5}}
+      - {material: netherite_axe, enchants: {sharpness: 5}}
       - {material: bow, enchants: {flame: 1}}
       - {material: golden_apple, amount: 64}
       - {material: rail, amount: 16}

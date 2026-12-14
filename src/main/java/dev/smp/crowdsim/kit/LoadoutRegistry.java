@@ -168,6 +168,7 @@ public final class LoadoutRegistry {
         byte[] knockback = new byte[HOTBAR_SIZE];
         byte[] sweepingEdge = new byte[HOTBAR_SIZE];
         byte[] density = new byte[HOTBAR_SIZE];
+        byte[] windBurst = new byte[HOTBAR_SIZE];
         for (int i = 0; i < HOTBAR_SIZE; i++) {
             ItemAttributeModifiers attributes = hotbar[i].getOrDefault(DataComponents.ATTRIBUTE_MODIFIERS, ItemAttributeModifiers.EMPTY);
             double attackDamage = attributes.compute(Attributes.ATTACK_DAMAGE, 1.0, EquipmentSlot.MAINHAND);
@@ -180,6 +181,7 @@ public final class LoadoutRegistry {
             knockback[i] = (byte) Math.min(255, enchantLevel(hotbar[i], "knockback"));
             sweepingEdge[i] = (byte) Math.min(255, enchantLevel(hotbar[i], "sweeping_edge"));
             density[i] = (byte) Math.min(255, enchantLevel(hotbar[i], "density"));
+            windBurst[i] = (byte) Math.min(255, enchantLevel(hotbar[i], "wind_burst"));
         }
         Kit kit = new Kit(definition.name, armor, hotbar, definition.skinTexture, definition.skinSignature,
                 definition.weight, armorPoints, toughness, Math.min(20.0f, protection),
@@ -187,6 +189,7 @@ public final class LoadoutRegistry {
         kit.critBonus = critBonus;
         kit.sweepingEdgeLevel = sweepingEdge;
         kit.densityLevel = density;
+        kit.windBurstLevel = windBurst;
         kit.fireEpf = fireEpf;
         kit.blastEpf = blastEpf;
         kit.projectileEpf = projectileEpf;
@@ -452,6 +455,7 @@ public final class LoadoutRegistry {
         private float[] critBonus;
         private byte[] sweepingEdgeLevel = new byte[HOTBAR_SIZE];
         private byte[] densityLevel = new byte[HOTBAR_SIZE];
+        private byte[] windBurstLevel = new byte[HOTBAR_SIZE];
         private final short[] attackCooldownTicks;
         private final byte[] fireAspectLevel, knockbackLevel;
         private final byte[] hotbarItemKinds;
@@ -502,6 +506,7 @@ public final class LoadoutRegistry {
         public int knockbackLevel(int hotbarSlot) { return knockbackLevel[hotbarSlot] & 0xff; }
         public int sweepingEdgeLevel(int hotbarSlot) { return sweepingEdgeLevel[hotbarSlot] & 0xff; }
         public int densityLevel(int hotbarSlot) { return densityLevel[hotbarSlot] & 0xff; }
+        public int windBurstLevel(int hotbarSlot) { return windBurstLevel[hotbarSlot] & 0xff; }
         public ItemStack[] digTools() { return digTools; }
 
         void initMaxDigTools() {

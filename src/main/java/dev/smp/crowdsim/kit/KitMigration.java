@@ -9,7 +9,7 @@ import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.file.YamlConfiguration;
 
 public final class KitMigration {
-    public static final int VERSION = 9, PROFILES = 5;    private static final Set<String> TAKEN_OUT = Set.of("end_crystal", "respawn_anchor", "glowstone", "crossbow");
+    public static final int VERSION = 10, PROFILES = 5;    private static final Set<String> TAKEN_OUT = Set.of("end_crystal", "respawn_anchor", "glowstone", "crossbow");
 
     private static final Map<String, String> WEAKER_TIERS = Map.of(
             "null_soldier", "ht4:20, lt3:30, ht3:30, lt2:15, ht2:4, lt1:1",
@@ -30,6 +30,7 @@ public final class KitMigration {
                 kits.set("kits.creeper_commander", bundled.getConfigurationSection("kits.creeper_commander"));
             if (was < 8) equipWraithFlameBow(kits);
             if (was < 9) limitWraithSingleTotem(kits);
+            if (was < 10) upgradeWraithMaceAndAxe(kits);
             giveBuffs(kits);
             return true;
         }
@@ -59,8 +60,44 @@ public final class KitMigration {
         giveWraithsPotions(kits);
         equipWraithFlameBow(kits);
         limitWraithSingleTotem(kits);
+        upgradeWraithMaceAndAxe(kits);
         giveBuffs(kits);
         return true;
+    }
+
+    private static void upgradeWraithMaceAndAxe(YamlConfiguration kits) {
+        List<?> hotbar = kits.getList("kits.wraith.hotbar");
+        if (hotbar == null) return;
+        List<Object> updated = new ArrayList<>(hotbar);
+        boolean hasAxe = false;
+        for (int i = 0; i < updated.size(); i++) {
+            Object item = updated.get(i);
+            String mat = item instanceof Map<?, ?> map ? String.valueOf(map.get("material"))
+                    : item instanceof ConfigurationSection s ? s.getString("material", "") : String.valueOf(item);
+            if ("mace".equals(mat)) {
+                Map<String, Object> enchants = new java.util.LinkedHashMap<>();
+                if (item instanceof Map<?, ?> m && m.get("enchants") instanceof Map<?, ?> em) {
+                    for (var e : em.entrySet()) enchants.put(String.valueOf(e.getKey()), e.getValue());
+                } else if (item instanceof ConfigurationSection s && s.isConfigurationSection("enchants")) {
+                    var sec = s.getConfigurationSection("enchants");
+                    for (String k : sec.getKeys(false)) enchants.put(k, sec.get(k));
+                }
+                enchants.put("density", 5);
+                enchants.put("wind_burst", 3);
+                Map<String, Object> maceMap = new java.util.LinkedHashMap<>();
+                maceMap.put("material", "mace");
+                maceMap.put("enchants", enchants);
+                updated.set(i, maceMap);
+            } else if (mat.endsWith("_axe")) {
+                hasAxe = true;
+            }
+        }
+        if (!hasAxe && updated.size() < 9) {
+            updated.add(new java.util.LinkedHashMap<>(Map.of(
+                    "material", "netherite_axe",
+                    "enchants", new java.util.LinkedHashMap<>(Map.of("sharpness", 5)))));
+        }
+        kits.set("kits.wraith.hotbar", updated);
     }
 
     private static void limitWraithSingleTotem(YamlConfiguration kits) {
