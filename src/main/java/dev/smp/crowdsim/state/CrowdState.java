@@ -21,6 +21,7 @@ public final class CrowdState {
     public static final int NEUTRAL = 16_384;
     public static final int IN_COBWEB = 32_768;
     public static final int ALL_IN_COBWEB = 65_536;
+    public static final int GLIDING = 131_072;
 
     public static final int CALM_TICKS = 200;
     public static final int REACTION_BUFFER_SIZE = 8;
@@ -136,6 +137,7 @@ public final class CrowdState {
     public final byte[] fireAspectByHotbar;
     public final byte[] knockbackByHotbar;
     public final byte[] sweepingEdgeByHotbar;
+    public final byte[] densityByHotbar;
     public final byte[] weaponKindByHotbar;
     public final short[] attackCooldownPeriod;
     public final byte[] strafeSide;
@@ -268,6 +270,7 @@ public final class CrowdState {
     public final int[] guarding;
 
     public final byte[] huntsFliers;
+    public final byte[] flameBow;
 
     public final byte[] rocketsCarried;
     public final int[] rocketsUsed;
@@ -390,6 +393,7 @@ public final class CrowdState {
         fireAspectByHotbar = new byte[paddedCapacity * HOTBAR_SIZE];
         knockbackByHotbar = new byte[paddedCapacity * HOTBAR_SIZE];
         sweepingEdgeByHotbar = new byte[paddedCapacity * HOTBAR_SIZE];
+        densityByHotbar = new byte[paddedCapacity * HOTBAR_SIZE];
         weaponKindByHotbar = new byte[paddedCapacity * HOTBAR_SIZE];
         strafeSide = new byte[paddedCapacity];
         team = new short[paddedCapacity];
@@ -531,6 +535,7 @@ public final class CrowdState {
         freezeImmune = new byte[paddedCapacity];
         fireProtectionLevel = new byte[paddedCapacity];
         respirationLevel = new byte[paddedCapacity];
+        flameBow = new byte[paddedCapacity];
         pathGoalX = new float[paddedCapacity];
         pathGoalY = new float[paddedCapacity];
         pathGoalZ = new float[paddedCapacity];
@@ -642,6 +647,7 @@ public final class CrowdState {
         System.arraycopy(source.fireAspectByHotbar, 0, fireAspectByHotbar, 0, fireAspectByHotbar.length / paddedCapacity * used);
         System.arraycopy(source.knockbackByHotbar, 0, knockbackByHotbar, 0, knockbackByHotbar.length / paddedCapacity * used);
         System.arraycopy(source.sweepingEdgeByHotbar, 0, sweepingEdgeByHotbar, 0, sweepingEdgeByHotbar.length / paddedCapacity * used);
+        System.arraycopy(source.densityByHotbar, 0, densityByHotbar, 0, densityByHotbar.length / paddedCapacity * used);
         System.arraycopy(source.weaponKindByHotbar, 0, weaponKindByHotbar, 0, weaponKindByHotbar.length / paddedCapacity * used);
         System.arraycopy(source.strafeSide, 0, strafeSide, 0, used);
         System.arraycopy(source.team, 0, team, 0, used);
@@ -783,6 +789,7 @@ public final class CrowdState {
         System.arraycopy(source.freezeImmune, 0, freezeImmune, 0, used);
         System.arraycopy(source.fireProtectionLevel, 0, fireProtectionLevel, 0, used);
         System.arraycopy(source.respirationLevel, 0, respirationLevel, 0, used);
+        System.arraycopy(source.flameBow, 0, flameBow, 0, used);
         System.arraycopy(source.pathGoalX, 0, pathGoalX, 0, used);
         System.arraycopy(source.pathGoalY, 0, pathGoalY, 0, used);
         System.arraycopy(source.pathGoalZ, 0, pathGoalZ, 0, used);

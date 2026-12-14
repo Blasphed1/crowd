@@ -9,11 +9,11 @@ import net.minecraft.world.item.alchemy.PotionContents;
 
 public final class Supplies {
     private int creeperEggs, tnt, pots, pearls, webs, rails, tntCarts, arrows, blocks, food, totems, rockets, endCrystals, obsidian, windCharges, anchorsHeld, glowstone;
-    private boolean bow, flint, endless, elytra;
+    private boolean bow, flameBow, flint, endless, elytra;
     private int buffs, buffMask;
 
     public int buffs() { return held(buffs); }    public int buffMask() { return buffMask; }
-    public boolean glider() { return elytra; }    private String shooter, block;
+    public boolean glider() { return elytra; }    public boolean flameBow() { return flameBow; }    private String shooter, block;
 
     public String shooter() { return shooter; }
     public String block() { return block; }
@@ -37,10 +37,14 @@ public final class Supplies {
                     supplies.addBuff(kind, stack.getCount());
                 }
                 if (ItemKinds.classify(stack) == ItemKinds.FOOD) supplies.food += stack.getCount();
-                if (key.equals("bow") && stack.getOrDefault(DataComponents.ENCHANTMENTS,
-                        net.minecraft.world.item.enchantment.ItemEnchantments.EMPTY).keySet().stream()
-                        .anyMatch(e -> e.is(net.minecraft.world.item.enchantment.Enchantments.INFINITY)))
-                    supplies.endlessBow();
+                if (key.equals("bow")) {
+                    var enchants = stack.getOrDefault(DataComponents.ENCHANTMENTS,
+                            net.minecraft.world.item.enchantment.ItemEnchantments.EMPTY).keySet();
+                    for (var holder : enchants) {
+                        if (holder.is(net.minecraft.world.item.enchantment.Enchantments.INFINITY)) supplies.endlessBow();
+                        if (holder.is(net.minecraft.world.item.enchantment.Enchantments.FLAME)) supplies.flameBow = true;
+                    }
+                }
             }
         }
         return supplies;

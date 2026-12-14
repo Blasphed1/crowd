@@ -544,14 +544,15 @@ kits:
     hotbar:
       - {material: mace, enchants: {density: 5}}
       - {material: netherite_sword, enchants: {sharpness: 5}}
+      - {material: bow, enchants: {flame: 1}}
       - {material: golden_apple, amount: 64}
-      - {material: ender_pearl, amount: 16}
       - {material: rail, amount: 16}
-      - flint_and_steel
+      - {material: firework_rocket, amount: 64}
+      - {material: ender_pearl, amount: 16}
     inventory:
       - elytra
       - {material: firework_rocket, amount: 64}
-      - {material: ender_pearl, amount: 16}
+      - {material: arrow, amount: 64}
       - {material: cobblestone, amount: 64}
       - tnt_minecart
       - tnt_minecart

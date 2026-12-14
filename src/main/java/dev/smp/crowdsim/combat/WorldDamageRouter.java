@@ -75,6 +75,13 @@ public final class WorldDamageRouter implements Listener {
     private Vec3 forcedImpact;
 
     private record Prime(org.bukkit.entity.Entity source, Vec3 center, org.bukkit.World world, float radius) { }
+    private record CartRule(int spare, float power, boolean breakBlocks) { }
+    private final java.util.WeakHashMap<org.bukkit.entity.Entity, CartRule> cartRules =
+            new java.util.WeakHashMap<>();
+
+    public void tagMinecart(org.bukkit.entity.minecart.ExplosiveMinecart cart, int spare, float power, boolean breakBlocks) {
+        if (cart != null) cartRules.put(cart, new CartRule(spare, power, breakBlocks));
+    }
 
     public final LivingHazards living;
     public WorldDamageRouter(NpcRuntime runtime) {        this.runtime = runtime;
@@ -559,6 +566,25 @@ public final class WorldDamageRouter implements Listener {
         }
     }
 
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onCartPrimeRule(ExplosionPrimeEvent event) {
+        CartRule rule = cartRules.get(event.getEntity());
+        if (rule != null) event.setRadius(rule.power());
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onCartExplodeRule(EntityExplodeEvent event) {
+        CartRule rule = cartRules.get(event.getEntity());
+        if (rule != null && !rule.breakBlocks()) event.blockList().clear();
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onPlayerResurrect(org.bukkit.event.entity.EntityResurrectEvent event) {
+        if (event.getEntity() instanceof Player player) {
+            runtime.notePlayerPop(((org.bukkit.craftbukkit.entity.CraftPlayer) player).getHandle().getId());
+        }
+    }
+
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onPrime(ExplosionPrimeEvent event) {
         if (runtime.actorSlots() == 0) return;
@@ -567,7 +593,7 @@ public final class WorldDamageRouter implements Listener {
                 event.getEntity().getWorld(), event.getRadius()));
     }
 
-    @EventHandler(priority = EventPriority.MONITOR)
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onEntityExplode(EntityExplodeEvent event) {
         if (runtime.actorSlots() == 0) return;
         org.bukkit.entity.Entity source = event.getEntity();
@@ -579,13 +605,20 @@ public final class WorldDamageRouter implements Listener {
                 prime = primes.remove(i);
                 break;
             }
-        if (source instanceof org.bukkit.entity.AbstractWindCharge) {
-            boolean breeze = source instanceof org.bukkit.entity.BreezeWindCharge;
-            blast(source, location.getWorld(), center, breeze ? 3.0f : 1.5f, false, breeze ? 1.15 : 1.35);
-        } else if (prime != null) {
+        CartRule rule = cartRules.remove(source);
+        int prevSpare = spare;
+        if (rule != null) spare = rule.spare();
+        try {
+            if (source instanceof org.bukkit.entity.AbstractWindCharge) {
+                boolean breeze = source instanceof org.bukkit.entity.BreezeWindCharge;
+                blast(source, location.getWorld(), center, breeze ? 3.0f : 1.5f, false, breeze ? 1.15 : 1.35);
+            } else if (prime != null) {
 
-            if (source instanceof org.bukkit.entity.TNTPrimed) center = center.add(0.0, 0.98 * 0.0625, 0.0);
-            explode(source, location.getWorld(), center, prime.radius());
+                if (source instanceof org.bukkit.entity.TNTPrimed) center = center.add(0.0, 0.98 * 0.0625, 0.0);
+                explode(source, location.getWorld(), center, prime.radius());
+            }
+        } finally {
+            spare = prevSpare;
         }
     }
 

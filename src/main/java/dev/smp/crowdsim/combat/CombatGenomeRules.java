@@ -58,6 +58,13 @@ public final class CombatGenomeRules {
         float weaknessPenalty = state.weaknessTicks[actor] > 0 ? 4.0f * (state.weaknessAmplifier[actor] + 1) : 0.0f;
         float raw = Math.max(0.0f, base + strengthBonus - weaknessPenalty);
         float charge = swingCharge(state, actor);
+        boolean smash = (state.damageEvents[actor] & NpcDamage.EVENT_SMASH) != 0
+                && state.loadoutId[actor] >= 0
+                && state.weaponKindByHotbar[weapon] == dev.smp.crowdsim.kit.ItemKinds.MACE;
+        if (smash) {
+            float maceBonus = CombatHitRules.maceBonus(state.fallDistance[actor], state.densityByHotbar[weapon] & 0xff);
+            return Math.max(0.0f, raw + maceBonus);
+        }
         if (charge <= 0.9f) return raw * (0.2f + 0.8f * charge * charge);
         if (!isFallingStrike(state, actor)) return raw;
         float critExtra = (state.loadoutId[actor] >= 0 ? state.weaponCritBonusByHotbar[weapon] : base * 0.5f)

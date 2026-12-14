@@ -25,6 +25,9 @@ public final class ItemKinds {
     public static final byte SPEAR = 17;
     public static final byte SWORD = 18;
     public static final byte SHIELD = 19;
+    public static final byte ROCKET = 20;
+    public static final byte RAIL = 21;
+    public static final byte TNT_MINECART = 22;
 
     private ItemKinds() { }
 
@@ -52,6 +55,10 @@ public final class ItemKinds {
         if (stack.is(Items.WATER_BUCKET)) return BUCKET;
         if (stack.is(Items.BUCKET)) return EMPTY_BUCKET;
         if (stack.is(Items.SHIELD)) return SHIELD;
+        if (stack.is(Items.FIREWORK_ROCKET)) return ROCKET;
+        if (stack.is(Items.RAIL) || stack.is(Items.POWERED_RAIL) || stack.is(Items.DETECTOR_RAIL)
+                || stack.is(Items.ACTIVATOR_RAIL)) return RAIL;
+        if (stack.is(Items.TNT_MINECART)) return TNT_MINECART;
         if (stack.getItem() instanceof BlockItem) return BLOCK;
         return OTHER;
     }

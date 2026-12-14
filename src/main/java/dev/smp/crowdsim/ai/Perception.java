@@ -41,6 +41,7 @@ public final class Perception {
     private int candidateCount;
 
     private int[] playerWatchers = new int[16];
+    private int[] flierWatchers = new int[16];
 
     public int maxPerPlayer = 3;    private static final float LOW_HEALTH = 8.0f;
 
@@ -71,12 +72,17 @@ public final class Perception {
 
     public void prepare(CrowdState state, int activeCount, PlayerSnapshot players, int playerCount) {        int online = players == null ? 0 : Math.min(playerCount, players.count);
         if (playerWatchers.length < online) playerWatchers = new int[online * 2];
+        if (flierWatchers.length < online) flierWatchers = new int[online * 2];
         java.util.Arrays.fill(playerWatchers, 0);
+        java.util.Arrays.fill(flierWatchers, 0);
         for (int actor = 0; actor < activeCount && online > 0; actor++) {
             if (state.focusPlayerId[actor] < 0
                     || (state.flags[actor] & (CrowdState.ACTIVE | CrowdState.DEAD)) != CrowdState.ACTIVE) continue;
             int index = playerIndex(players, online, state.focusPlayerId[actor], state.worldIndex[actor], state.rank[actor]);
-            if (index >= 0) playerWatchers[index]++;
+            if (index >= 0) {
+                playerWatchers[index]++;
+                if (state.huntsFliers[actor] != 0) flierWatchers[index]++;
+            }
         }
         grid.build(state, activeCount);
         java.util.Arrays.fill(watchers, 0, activeCount, 0);
@@ -191,7 +197,9 @@ public final class Perception {
         out.noticeTicks[actor] = Math.max(0, in.noticeTicks[actor] - 1);
         boolean seen = (focus >= 0 || focusPlayer >= 0) && in.unseenTicks[actor] == 0;
 
-        double range = SIGHT_RANGE * Math.min(1.0, aggression);
+        double range = in.huntsFliers[actor] != 0
+                ? Math.max(SIGHT_RANGE * Math.min(1.0, aggression), 36.0)
+                : SIGHT_RANGE * Math.min(1.0, aggression);
         if (seen) {
             double x = focus >= 0 ? in.x[focus] : players.x[playerIndex];
             double z = focus >= 0 ? in.z[focus] : players.z[playerIndex];
@@ -262,6 +270,10 @@ public final class Perception {
             if (before >= 0 && before < playerWatchers.length && playerWatchers[before] > 0) playerWatchers[before]--;
             int after = focusPlayer < 0 ? -1 : playerIndex(players, playerCount, focusPlayer, in.worldIndex[actor], in.rank[actor]);
             if (after >= 0 && after < playerWatchers.length) playerWatchers[after]++;
+            if (in.huntsFliers[actor] != 0) {
+                if (before >= 0 && before < flierWatchers.length && flierWatchers[before] > 0) flierWatchers[before]--;
+                if (after >= 0 && after < flierWatchers.length) flierWatchers[after]++;
+            }
         }
         out.focusSlot[actor] = focus;
         out.focusPlayerId[actor] = focusPlayer;
@@ -271,11 +283,15 @@ public final class Perception {
                           int playerCount) {
         int chosen = -1;
         double nearest = Double.MAX_VALUE;
-        boolean fliersOnly = in.huntsFliers[actor] != 0 && fliersAround(in, actor, players, playerCount);
+        boolean hunter = in.huntsFliers[actor] != 0;
+        boolean hasGround = hunter && hasGroundPlayer(in, actor, players, playerCount);
+        boolean fliersOnly = hunter && (hasUnclaimedFlier(in, actor, players, playerCount)
+                || (!hasGround && fliersAround(in, actor, players, playerCount)));
         for (int player = 0; player < Math.min(playerCount, players.count); player++) {
             if (!players.fair(player, in.rank[actor]) || players.worldIndex[player] != in.worldIndex[actor]) continue;
             if (passedOver(players, player, in.rank[actor])) continue;
-            if (fliersOnly && !players.elyMacer[player]) continue;
+            boolean hasWings = players.wearingElytra[player] || players.gliding[player] || players.elyMacer[player];
+            if (fliersOnly && !hasWings) continue;
             double dx = players.x[player] - in.x[actor], dz = players.z[player] - in.z[actor];
             double squared = dx * dx + dz * dz;
             if (squared > SWARM_RANGE * SWARM_RANGE
@@ -283,6 +299,12 @@ public final class Perception {
             double distance = TargetScore.cost(Math.sqrt(squared), players.y[player] - in.y[actor], players.health[player],
                     player < playerWatchers.length ? playerWatchers[player] : 0,
                     players.entityId[player] == in.focusPlayerId[actor], smartTargeting);
+            if (hunter && hasWings) {
+                int otherFliers = (player < flierWatchers.length ? flierWatchers[player] : 0)
+                        - (players.entityId[player] == in.focusPlayerId[actor] ? 1 : 0);
+                if (otherFliers == 0) distance -= players.gliding[player] ? 60.0 : 48.0;
+                else if (hasGround) distance += 30.0 * otherFliers;
+            }
 
             if (in.rank[actor] > 0 && out.calmTicks[actor] > 0 && players.entityId[player] == in.provokerPlayer[actor])
                 distance -= SWARM_RANGE * 2.0;
@@ -300,6 +322,10 @@ public final class Perception {
         if (before != chosen) {
             if (before >= 0 && before < playerWatchers.length && playerWatchers[before] > 0) playerWatchers[before]--;
             if (chosen < playerWatchers.length) playerWatchers[chosen]++;
+            if (hunter) {
+                if (before >= 0 && before < flierWatchers.length && flierWatchers[before] > 0) flierWatchers[before]--;
+                if (chosen < flierWatchers.length) flierWatchers[chosen]++;
+            }
         }
         out.focusSlot[actor] = -1;
         out.focusPlayerId[actor] = players.entityId[chosen];
@@ -314,7 +340,37 @@ public final class Perception {
 
     private boolean fliersAround(CrowdState in, int actor, PlayerSnapshot players, int playerCount) {
         for (int player = 0; player < Math.min(playerCount, players.count); player++) {
-            if (!players.elyMacer[player] || !players.fair(player, in.rank[actor])
+            if (!(players.wearingElytra[player] || players.gliding[player] || players.elyMacer[player])
+                    || !players.fair(player, in.rank[actor])
+                    || players.worldIndex[player] != in.worldIndex[actor]
+                    || passedOver(players, player, in.rank[actor])) continue;
+            double dx = players.x[player] - in.x[actor], dz = players.z[player] - in.z[actor];
+            if (dx * dx + dz * dz <= SWARM_RANGE * SWARM_RANGE && Math.abs(players.y[player] - in.y[actor]) <= SWARM_RANGE)
+                return true;
+        }
+        return false;
+    }
+
+    private boolean hasUnclaimedFlier(CrowdState in, int actor, PlayerSnapshot players, int playerCount) {
+        for (int player = 0; player < Math.min(playerCount, players.count); player++) {
+            if (!(players.wearingElytra[player] || players.gliding[player] || players.elyMacer[player])
+                    || !players.fair(player, in.rank[actor])
+                    || players.worldIndex[player] != in.worldIndex[actor]
+                    || passedOver(players, player, in.rank[actor])) continue;
+            double dx = players.x[player] - in.x[actor], dz = players.z[player] - in.z[actor];
+            if (dx * dx + dz * dz > SWARM_RANGE * SWARM_RANGE
+                    || Math.abs(players.y[player] - in.y[actor]) > SWARM_RANGE) continue;
+            int otherFliers = (player < flierWatchers.length ? flierWatchers[player] : 0)
+                    - (players.entityId[player] == in.focusPlayerId[actor] ? 1 : 0);
+            if (otherFliers == 0) return true;
+        }
+        return false;
+    }
+
+    private boolean hasGroundPlayer(CrowdState in, int actor, PlayerSnapshot players, int playerCount) {
+        for (int player = 0; player < Math.min(playerCount, players.count); player++) {
+            if (players.wearingElytra[player] || players.gliding[player] || players.elyMacer[player]
+                    || !players.fair(player, in.rank[actor])
                     || players.worldIndex[player] != in.worldIndex[actor]
                     || passedOver(players, player, in.rank[actor])) continue;
             double dx = players.x[player] - in.x[actor], dz = players.z[player] - in.z[actor];
@@ -391,6 +447,19 @@ public final class Perception {
             if (candidateIs(rescueSlot)) out.calmTicks[actor] = Math.max(out.calmTicks[actor], CrowdState.CALM_TICKS / 2);
         }
         if (players != null) {
+            boolean hasGroundInRange = false;
+            if (in.huntsFliers[actor] != 0) {
+                for (int p = 0; p < Math.min(playerCount, players.count); p++) {
+                    if (players.wearingElytra[p] || players.gliding[p] || players.elyMacer[p]
+                            || !players.fair(p, in.rank[actor]) || players.worldIndex[p] != world
+                            || passedOver(players, p, in.rank[actor])) continue;
+                    double dx = players.x[p] - x, dz = players.z[p] - z;
+                    if (Math.sqrt(dx * dx + dz * dz) <= range && Math.abs(players.y[p] - y) <= range) {
+                        hasGroundInRange = true;
+                        break;
+                    }
+                }
+            }
             for (int player = 0; player < Math.min(playerCount, players.count); player++) {
                 if (!players.fair(player, in.rank[actor]) || players.worldIndex[player] != world) continue;
                 if (passedOver(players, player, in.rank[actor])) continue;
@@ -407,10 +476,17 @@ public final class Perception {
                 int others = player < playerWatchers.length ? playerWatchers[player] - (current ? 1 : 0) : 0;
                 if (!current && !provoker && maxPerPlayer > 0 && others >= maxPerPlayer + (rescue ? 1 : 0)) continue;
                 if (!wanted && !hitFromOutside && (habits & Habits.PROVOKED) != 0) continue;
-                if (!wanted && !hitFromOutside && distance > HEARING_RANGE
-                        && !inView(in.yaw[actor], dx, dz)) continue;
+                boolean hasWings = players.wearingElytra[player] || players.gliding[player] || players.elyMacer[player];
+                if (!wanted && !hitFromOutside && !(in.huntsFliers[actor] != 0 && hasWings)
+                        && distance > HEARING_RANGE && !inView(in.yaw[actor], dx, dz)) continue;
                 double eager = (habits & Habits.HUNTER) != 0 ? 12.0 : 0.0;
-                double prey = in.huntsFliers[actor] != 0 && players.elyMacer[player] ? 40.0 : 0.0;
+                double prey = 0.0;
+                if (in.huntsFliers[actor] != 0 && hasWings) {
+                    int otherFliers = (player < flierWatchers.length ? flierWatchers[player] : 0) - (current ? 1 : 0);
+                    if (otherFliers == 0) prey = players.gliding[player] ? 60.0 : 48.0;
+                    else if (!hasGroundInRange) prey = 24.0 / (1 + otherFliers);
+                    else prey = -16.0 * otherFliers;
+                }
                 offer(player, true, distance - 2.0 - eager - prey - (current ? 2.5 : 0.0) - (hitFromOutside ? 3.0 : 0.0)
                         - (provoker ? 6.0 : 0.0) - (rescue ? 8.0 : 0.0) + 3.0 * Math.max(0, others));
             }

@@ -187,9 +187,18 @@ public final class NpcRuntime {
     private int maceBreach = 4;
 
     private static final class Cart {
-        public int slot, actorId, cartEntity, worldIndex;        public double x, y, z;        public long start;    }
+        public int slot, actorId, worldIndex;
+        public double x, y, z;
+        public long start, railTick;
+        public boolean bowMode, arrowShot, railPlaced, cartSpawned;
+        public org.bukkit.entity.minecart.ExplosiveMinecart realCart;
+    }
 
-    private static final int CART_SET_TICKS = 6, CART_SHOT_TICKS = 12, CART_BLAST_TICKS = 16;
+    private final java.util.HashMap<Integer, Long> playerPopTicks = new java.util.HashMap<>();
+
+    public void notePlayerPop(int playerEntityId) {
+        playerPopTicks.put(playerEntityId, tick);
+    }
     private final TemporaryWaterRegistry temporaryWater;
     private final TemporaryWaterRegistry.Cell temporaryWaterCell = new TemporaryWaterRegistry.Cell();
     private final boolean[] waterMlgActive;
@@ -392,7 +401,7 @@ public final class NpcRuntime {
         if ((events & NpcDamage.EVENT_POT) != 0) restoreHand(state, slot);
         if ((events & NpcDamage.EVENT_BOW_DRAW) != 0) showInHand(state, slot, shooter(slot));
         if ((events & NpcDamage.EVENT_SHOOT) != 0) shootArrow(state, slot);
-        if ((events & NpcDamage.EVENT_CART) != 0 && state.cartTimer[slot] > 0) layRail(state, slot);
+        if ((events & NpcDamage.EVENT_CART) != 0 && state.cartTimer[slot] > 0) startCartCombo(state, slot);
         if ((events & NpcDamage.EVENT_CREEPER) != 0) startCreeperMove(state, slot);
         if ((events & NpcDamage.EVENT_WEB) != 0) layWeb(state, slot);
         if ((events & NpcDamage.EVENT_DIG) != 0) digBlock(state, slot);
@@ -866,29 +875,109 @@ public final class NpcRuntime {
                 - 6.0 * tier.in(SkillTier.Discipline.BOW, state.combatSkillGenome[slot]).level());
     }
 
-    private void layRail(CrowdState state, int slot) {
+    private void startCartCombo(CrowdState state, int slot) {
         org.bukkit.World world = terrain.worldAt(state.worldIndex[slot]);
         if (world == null) return;
+        if (state.combatTargetPlayerId[slot] >= 0) playerPopTicks.remove(state.combatTargetPlayerId[slot]);
         int x = (int) Math.floor(state.cartX[slot]), y = (int) Math.floor(state.cartY[slot]),
                 z = (int) Math.floor(state.cartZ[slot]);
-        if (!canPlaceBlockAt(state, slot, world, x, y, z, true)) return;
-        org.bukkit.block.Block block = world.getBlockAt(x, y, z);
-        if (!block.getType().isAir() || !block.getRelative(0, -1, 0).getType().isSolid()) return;
-        temporaryBlocks.schedule(state.worldIndex[slot], x, y, z, (short) block.getType().ordinal(),
-                (short) org.bukkit.Material.RAIL.ordinal(), (int) tick, CART_BLAST_TICKS + 20);
-        block.setType(org.bukkit.Material.RAIL, false);
-        terrain.markExternalBlockChange(block);
+        net.minecraft.world.item.ItemStack bow = bowItemFor(slot);
+        boolean bowMode = state.flameBow[slot] != 0 || (!bow.isEmpty() && shooter(slot) == org.bukkit.Material.BOW);
         Cart cart = new Cart();
         cart.slot = slot;
         cart.actorId = state.entityId[slot];
-        cart.cartEntity = 1_400_000_000 + (pearlIds++ & 0xffff);
         cart.worldIndex = state.worldIndex[slot];
         cart.x = x + 0.5;
         cart.y = y;
         cart.z = z + 0.5;
         cart.start = tick;
+        cart.bowMode = bowMode;
+        if (!bowMode) {
+            if (!placeCartRail(state, cart, world)) return;
+        } else {
+            showInHand(state, slot, !bow.isEmpty() ? bow
+                    : org.bukkit.craftbukkit.inventory.CraftItemStack.asNMSCopy(new org.bukkit.inventory.ItemStack(org.bukkit.Material.BOW)));
+        }
         burningCarts.add(cart);
-        showInHand(state, slot, org.bukkit.Material.RAIL);
+    }
+
+    private boolean placeCartRail(CrowdState state, Cart cart, org.bukkit.World world) {
+        int x = (int) Math.floor(cart.x), y = (int) Math.floor(cart.y), z = (int) Math.floor(cart.z);
+        if (!canPlaceBlockAt(state, cart.slot, world, x, y, z, true)) return false;
+        org.bukkit.block.Block block = world.getBlockAt(x, y, z);
+        if (!block.getType().isAir() || !block.getRelative(0, -1, 0).getType().isSolid()) return false;
+        if (!permanentBlocks) temporaryBlocks.schedule(state.worldIndex[cart.slot], x, y, z, (short) block.getType().ordinal(),
+                (short) org.bukkit.Material.RAIL.ordinal(), (int) tick, 200);
+        block.setType(org.bukkit.Material.RAIL, false);
+        terrain.markExternalBlockChange(block);
+        world.playSound(block.getLocation(), org.bukkit.Sound.BLOCK_METAL_PLACE, 0.8f, 1.0f);
+        forViewersOf(state, cart.slot, viewer -> send(viewer, packets.swing(state.entityId[cart.slot])));
+        showInHand(state, cart.slot, org.bukkit.Material.RAIL);
+        cart.railPlaced = true;
+        cart.railTick = tick;
+        return true;
+    }
+
+    private void shootCartArrow(CrowdState state, Cart cart, org.bukkit.World world) {
+        cart.arrowShot = true;
+        double dx = cart.x - state.x[cart.slot], dz = cart.z - state.z[cart.slot];
+        double flat = Math.hypot(dx, dz);
+        double off = flat > 1.0e-4 ? Math.min(0.45, flat * 0.25) : 0.0;
+        double sx = flat > 1.0e-4 ? state.x[cart.slot] + dx / flat * off : state.x[cart.slot];
+        double sy = state.y[cart.slot] + 1.55;
+        double sz = flat > 1.0e-4 ? state.z[cart.slot] + dz / flat * off : state.z[cart.slot];
+        if (!world.getBlockAt((int) Math.floor(sx), (int) Math.floor(sy), (int) Math.floor(sz)).isPassable()) {
+            sx = state.x[cart.slot];
+            sy = state.y[cart.slot] + 1.62;
+            sz = state.z[cart.slot];
+        }
+        if (!world.isChunkLoaded((int) Math.floor(sx) >> 4, (int) Math.floor(sz) >> 4)) return;
+        int flightTicks = hasClearRay(world, sx, sy + 0.5, sz, cart.x, cart.y + 2.8, cart.z) ? 14 : 10;
+        double dragSum = 0.0, gravDrop = 0.0, gVel = 0.0, d = 1.0;
+        for (int k = 0; k < flightTicks; k++) {
+            dragSum += d;
+            gravDrop += gVel;
+            d *= 0.99;
+            gVel = gVel * 0.99 - 0.05;
+        }
+        double vx = (cart.x - sx) / dragSum;
+        double vy = (cart.y + 0.42 - sy - gravDrop) / dragSum;
+        double vz = (cart.z - sz) / dragSum;
+        org.bukkit.util.Vector velocity = new org.bukkit.util.Vector(vx, vy, vz);
+        org.bukkit.entity.Arrow arrow = world.spawnArrow(new org.bukkit.Location(world, sx, sy, sz), velocity,
+                (float) Math.max(0.1, velocity.length()), 0.0f);
+        ((org.bukkit.craftbukkit.entity.CraftEntity) arrow).getHandle().setDeltaMovement(vx, vy, vz);
+        net.minecraft.world.item.ItemStack bowNms = bowItemFor(cart.slot);
+        boolean fire = state.flameBow[cart.slot] != 0;
+        if (bowNms != null && !bowNms.isEmpty()) {
+            org.bukkit.inventory.ItemStack bukkitBow = org.bukkit.craftbukkit.inventory.CraftItemStack.asBukkitCopy(bowNms);
+            arrow.setWeapon(bukkitBow);
+            if (bukkitBow.getEnchantmentLevel(org.bukkit.enchantments.Enchantment.FLAME) > 0) fire = true;
+        }
+        if (fire) arrow.setFireTicks(2000);
+        arrow.setDamage(1.0);
+        arrow.setCritical(false);
+        arrow.setPickupStatus(org.bukkit.entity.AbstractArrow.PickupStatus.DISALLOWED);
+        arrow.setPersistent(false);
+        arrow.addScoreboardTag(ARROW_TAG);
+        arrowsOut.add(new Object[] {arrow, tick + 80});
+        state.arrowsUsed[cart.slot]++;
+        final double shotX = sx, shotY = sy, shotZ = sz;
+        forViewersOf(state, cart.slot, viewer -> send(viewer, packets.bowShot(shotX, shotY, shotZ, tick * 31L + cart.slot)));
+    }
+
+    private void spawnCartMinecart(CrowdState state, Cart cart, org.bukkit.World world) {
+        int bx = (int) Math.floor(cart.x), by = (int) Math.floor(cart.y), bz = (int) Math.floor(cart.z);
+        double eyeX = state.x[cart.slot], eyeY = state.y[cart.slot] + 1.62, eyeZ = state.z[cart.slot];
+        if (!hasVanillaReachAndLos(eyeX, eyeY, eyeZ, world, bx, by, bz, VANILLA_PLACE_REACH)) return;
+        if (world.getBlockAt(bx, by, bz).getType() != org.bukkit.Material.RAIL) return;
+        showInHand(state, cart.slot, org.bukkit.Material.TNT_MINECART);
+        forViewersOf(state, cart.slot, viewer -> send(viewer, packets.swing(state.entityId[cart.slot])));
+        org.bukkit.Location at = new org.bukkit.Location(world, cart.x, cart.y + 0.0625, cart.z);
+        org.bukkit.entity.minecart.ExplosiveMinecart minecart = world.spawn(at, org.bukkit.entity.minecart.ExplosiveMinecart.class);
+        router.tagMinecart(minecart, spared(state, cart.slot), cartPower, cartBreaksBlocks);
+        cart.realCart = minecart;
+        cart.cartSpawned = true;
     }
 
     private void burnCarts() {
@@ -901,45 +990,47 @@ public final class NpcRuntime {
             org.bukkit.World world = terrain.worldAt(cart.worldIndex);
 
             if (!alive || world == null) {
-                pearlsInFlight.add(new long[] {cart.cartEntity, tick});
                 pullRail(world, cart);
                 it.remove();
                 continue;
             }
-            if (age == CART_SET_TICKS) {
-                forViewersOf(state, cart.slot, viewer -> send(viewer, packets.tntCart(cart.cartEntity,
-                        cart.x, cart.y + 0.0625, cart.z)));
-                showInHand(state, cart.slot, org.bukkit.Material.TNT_MINECART);
-            } else if (age == CART_SHOT_TICKS) {
-                org.bukkit.Material lighter = shooter(cart.slot);
-                showInHand(state, cart.slot, lighter);
-                if (lighter == org.bukkit.Material.FLINT_AND_STEEL) {
-
-                    forViewersOf(state, cart.slot, viewer -> send(viewer, packets.swing(state.entityId[cart.slot])));
-                    if (world != null) {
-                        world.playSound(new org.bukkit.Location(world, cart.x, cart.y, cart.z),
-                                org.bukkit.Sound.ITEM_FLINTANDSTEEL_USE, 1.0f, 1.0f);
-                        world.spawnParticle(org.bukkit.Particle.FLAME, cart.x, cart.y + 0.5, cart.z, 12, 0.2, 0.1, 0.2, 0.01);
+            if (cart.bowMode) {
+                if (age == 4 && !cart.arrowShot) {
+                    shootCartArrow(state, cart, world);
+                } else if (age >= 8 && !cart.railPlaced) {
+                    if (!placeCartRail(state, cart, world) && age >= 12) {
+                        it.remove();
+                        restoreHand(state, cart.slot);
                     }
-                    continue;
+                } else if (cart.railPlaced && !cart.cartSpawned && tick >= cart.railTick + 3) {
+                    spawnCartMinecart(state, cart, world);
+                    if (!cart.cartSpawned && age >= 15) {
+                        pullRail(world, cart);
+                        it.remove();
+                        restoreHand(state, cart.slot);
+                    }
+                } else if (cart.cartSpawned) {
+                    if (cart.realCart == null || cart.realCart.isDead() || !cart.realCart.isValid()) {
+                        it.remove();
+                        restoreHand(state, cart.slot);
+                    } else if (age >= 42) {
+                        it.remove();
+                        restoreHand(state, cart.slot);
+                    }
                 }
-                double x = state.x[cart.slot], y = state.y[cart.slot] + 1.5, z = state.z[cart.slot];
-                int arrow = 1_400_000_000 + (pearlIds++ & 0xffff);
-                int ticks = CART_BLAST_TICKS - CART_SHOT_TICKS;
-                Vec3 velocity = new Vec3((cart.x - x) / ticks, (cart.y + 0.4 - y) / ticks, (cart.z - z) / ticks);
-                forViewersOf(state, cart.slot, viewer -> {
-                    send(viewer, packets.arrow(arrow, x, y, z, velocity));
-                    send(viewer, packets.bowShot(x, y, z, tick * 31L + arrow));
-                });
-                pearlsInFlight.add(new long[] {arrow, tick + ticks});
-            } else if (age >= CART_BLAST_TICKS) {
-                pearlsInFlight.add(new long[] {cart.cartEntity, tick});
-                pullRail(world, cart);
-                it.remove();
-                org.bukkit.Location at = new org.bukkit.Location(world, cart.x, cart.y + 0.5, cart.z);
-                world.createExplosion(at, cartPower, false, cartBreaksBlocks);
-                router.cartBlast(world, at.getX(), at.getY(), at.getZ(), cartPower, spared(state, cart.slot));
-                restoreHand(state, cart.slot);
+            } else {
+                if (age == 4 && cart.railPlaced && !cart.cartSpawned) {
+                    spawnCartMinecart(state, cart, world);
+                } else if (age == 10 && cart.cartSpawned && cart.realCart != null && cart.realCart.isValid()) {
+                    showInHand(state, cart.slot, org.bukkit.Material.FLINT_AND_STEEL);
+                    forViewersOf(state, cart.slot, viewer -> send(viewer, packets.swing(state.entityId[cart.slot])));
+                    world.playSound(cart.realCart.getLocation(), org.bukkit.Sound.ITEM_FLINTANDSTEEL_USE, 1.0f, 1.0f);
+                    world.spawnParticle(org.bukkit.Particle.FLAME, cart.x, cart.y + 0.5, cart.z, 12, 0.2, 0.1, 0.2, 0.01);
+                    cart.realCart.ignite();
+                } else if (cart.cartSpawned && (cart.realCart == null || cart.realCart.isDead() || !cart.realCart.isValid() || age >= 40)) {
+                    it.remove();
+                    restoreHand(state, cart.slot);
+                }
             }
         }
     }
@@ -2037,7 +2128,7 @@ public final class NpcRuntime {
 
     private void flying(CrowdState state, int slot) {
         if (state.scripted[slot] != 0) return;
-        boolean up = state.diveTimer[slot] > 0
+        boolean up = (state.flags[slot] & CrowdState.GLIDING) != 0
                 && (state.flags[slot] & (CrowdState.ACTIVE | CrowdState.DEAD)) == CrowdState.ACTIVE;
         if (!up && !gliding.get(slot)) return;
         wings(state, slot, up);
@@ -2560,6 +2651,7 @@ public final class NpcRuntime {
         state.windCarried[slot] = (byte) supplies.windCharges();
         state.rocketsCarried[slot] = (byte) supplies.rockets();
         state.huntsFliers[slot] = (byte) (hunterOfFliers && supplies.rockets() > 0 && hasMace(kit) ? 1 : 0);
+        state.flameBow[slot] = (byte) (supplies.flameBow() ? 1 : 0);
         state.buffsCarried[slot] = (byte) supplies.buffs();
         state.buffMask[slot] = (byte) supplies.buffMask();
         state.arrowsCarried[slot] = (byte) supplies.arrows();
@@ -2574,6 +2666,7 @@ public final class NpcRuntime {
             state.fireAspectByHotbar[base + hotbar] = (byte) kit.fireAspectLevel(hotbar);
             state.knockbackByHotbar[base + hotbar] = (byte) kit.knockbackLevel(hotbar);
             state.sweepingEdgeByHotbar[base + hotbar] = (byte) kit.sweepingEdgeLevel(hotbar);
+            state.densityByHotbar[base + hotbar] = (byte) Math.min(255, kit.densityLevel(hotbar));
             state.weaponKindByHotbar[base + hotbar] = kit.hotbarItemKind(hotbar);
         }
 
@@ -2723,9 +2816,12 @@ public final class NpcRuntime {
         CrowdState next = arena.next();
         spawner.clear(state, next);
 
-        burningCarts.forEach(cart -> pearlsInFlight.add(new long[] {cart.cartEntity, 0}));
+        burningCarts.forEach(cart -> {
+            if (cart.realCart != null && cart.realCart.isValid()) cart.realCart.remove();
+        });
         crystals.forEach(crystal -> pearlsInFlight.add(new long[] {crystal.entity, 0}));
         burningCarts.clear();
+        playerPopTicks.clear();
         crystals.clear();
         summoner.cancel();
         cannon.clear();
@@ -2828,10 +2924,12 @@ public final class NpcRuntime {
         terrain.refreshDirtySections();
         int worldsCount = Math.min(worlds.length, terrain.worldCount());
         for (int i = 0; i < worldsCount; i++) worlds[i] = terrain.cacheAt(i);
+        playerPopTicks.values().removeIf(poppedAt -> tick - poppedAt > 80L);
         players.clear();
         for (Player player : Bukkit.getOnlinePlayers()) {
             int before = players.count;
-            players.add(((CraftPlayer) player).getHandle().getId(), terrain.worldIndexFor(player.getWorld()),
+            int id = ((CraftPlayer) player).getHandle().getId();
+            players.add(id, terrain.worldIndexFor(player.getWorld()),
                     player.getX(), player.getY(), player.getZ(), PlayerTargeting.isTargetable(player.getGameMode(),
                             player.isOnline(), player.isDead(), player.isInvulnerable(), player.getHealth()),
                     ((CraftPlayer) player).getHandle().isBlocking());
@@ -2844,6 +2942,12 @@ public final class NpcRuntime {
                 boolean hasElyMace = isElyMacer(player);
                 players.elyMacer[before] = hunterOfFliers && hasElyMace;
                 players.elyMacerDiving[before] = hasElyMace && isDivingWithElytra(player);
+                var chest = player.getInventory().getChestplate();
+                players.gliding[before] = player.isGliding();
+                players.wearingElytra[before] = (chest != null && chest.getType() == org.bukkit.Material.ELYTRA)
+                        || player.isGliding();
+                Long poppedAt = playerPopTicks.get(id);
+                players.poppedRecently[before] = poppedAt != null && (tick - poppedAt) <= 60L;
             }
         }
         kernel.clearCartThreats();
@@ -2856,9 +2960,6 @@ public final class NpcRuntime {
                 org.bukkit.Location at = cart.getLocation();
                 kernel.addCartThreat(wi, cart.getEntityId(), at.getX(), at.getY(), at.getZ());
             }
-        }
-        for (Cart cart : burningCarts) {
-            kernel.addCartThreat(cart.worldIndex, cart.cartEntity, cart.x, cart.y, cart.z);
         }
         router.tick();
         int activeCount = spawner.activeCount();
@@ -3280,6 +3381,7 @@ public final class NpcRuntime {
                     boolean blocking = target.isBlocking();
                     attackingSlot = i;
                     float blow = CombatGenomeRules.swingDamage(state, i);
+                    if ((state.damageEvents[i] & NpcDamage.EVENT_SMASH) != 0) state.fallDistance[i] = 0.0f;
                     boolean hurt;
                     try {
                         float applied = blow;
