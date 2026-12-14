@@ -191,7 +191,8 @@ public final class NpcRuntime {
         public int slot, actorId, worldIndex;
         public double x, y, z;
         public long start, railTick;
-        public boolean bowMode, crossbowMode, arrowShot, railPlaced, cartSpawned;
+        public boolean bowMode, crossbowMode, arrowShot, railPlaced, cartSpawned, firePlaced;
+        public int fireX, fireY, fireZ;
         public org.bukkit.entity.minecart.ExplosiveMinecart realCart;
     }
 
@@ -951,19 +952,25 @@ public final class NpcRuntime {
         restoreHand(state, slot);
         org.bukkit.World world = terrain.worldAt(state.worldIndex[slot]);
         if (world == null || Double.isNaN(state.shotY[slot])) return;
+        boolean isCrossbow = shooter(slot) == org.bukkit.Material.CROSSBOW;
         double dx = state.shotX[slot] - state.x[slot], dz = state.shotZ[slot] - state.z[slot];
         double flat = Math.sqrt(dx * dx + dz * dz);
         if (flat < 1.0) return;
 
         double x = state.x[slot] + dx / flat * 0.9, y = state.y[slot] + 1.5, z = state.z[slot] + dz / flat * 0.9;
         if (!world.isChunkLoaded((int) Math.floor(x) >> 4, (int) Math.floor(z) >> 4)) return;
-        double ticks = (flat - 0.9) / 2.8;
+        double speed = isCrossbow ? 3.15 : 2.8;
+        double ticks = Math.max(1.0, (flat - 0.9) / speed);
 
         org.bukkit.util.Vector velocity = new org.bukkit.util.Vector((state.shotX[slot] - x) / ticks,
-                (state.shotY[slot] + 1.0 - y) / ticks + 0.025 * ticks, (state.shotZ[slot] - z) / ticks)
-                .multiply(1.0 + 0.005 * ticks);
+                (state.shotY[slot] + 1.0 - y) / ticks + 0.025 * ticks, (state.shotZ[slot] - z) / ticks);
+        if (isCrossbow && velocity.lengthSquared() > 1.0e-6) {
+            velocity.normalize().multiply(3.15);
+        } else {
+            velocity.multiply(1.0 + 0.005 * ticks);
+        }
         org.bukkit.entity.Arrow arrow = world.spawnArrow(new org.bukkit.Location(world, x, y, z), velocity,
-                (float) velocity.length(), spread(state, slot));
+                (float) (isCrossbow ? 3.15 : velocity.length()), spread(state, slot));
         net.minecraft.world.item.ItemStack bowNms = bowItemFor(slot);
         if (bowNms != null && !bowNms.isEmpty()) {
             org.bukkit.inventory.ItemStack bukkitBow = org.bukkit.craftbukkit.inventory.CraftItemStack.asBukkitCopy(bowNms);
@@ -973,13 +980,19 @@ public final class NpcRuntime {
             int punch = bukkitBow.getEnchantmentLevel(org.bukkit.enchantments.Enchantment.PUNCH);
             if (punch > 0) arrow.setKnockbackStrength(punch);
             if (bukkitBow.getEnchantmentLevel(org.bukkit.enchantments.Enchantment.FLAME) > 0) arrow.setFireTicks(2000);
+            int piercing = bukkitBow.getEnchantmentLevel(org.bukkit.enchantments.Enchantment.PIERCING);
+            if (piercing > 0) arrow.setPierceLevel(piercing);
         }
-        arrow.setCritical(true);
+        arrow.setCritical(!isCrossbow);
         arrow.setPickupStatus(org.bukkit.entity.AbstractArrow.PickupStatus.DISALLOWED);
         arrow.setPersistent(false);
         arrow.addScoreboardTag(ARROW_TAG);
         arrowsOut.add(new Object[] {arrow, tick + 100});
-        forViewersOf(state, slot, viewer -> send(viewer, packets.bowShot(x, y, z, tick * 31L + slot)));
+        if (isCrossbow) {
+            world.playSound(new org.bukkit.Location(world, x, y, z), org.bukkit.Sound.ITEM_CROSSBOW_SHOOT, 1.0f, 1.0f);
+        } else {
+            forViewersOf(state, slot, viewer -> send(viewer, packets.bowShot(x, y, z, tick * 31L + slot)));
+        }
     }
 
     private static float spread(CrowdState state, int slot) {
@@ -1034,6 +1047,68 @@ public final class NpcRuntime {
         return true;
     }
 
+    private boolean placeCartFire(CrowdState state, Cart cart, org.bukkit.World world) {
+        double sx = state.x[cart.slot], sy = state.y[cart.slot] + 1.55, sz = state.z[cart.slot];
+        double tx = cart.x, ty = cart.y + 0.35, tz = cart.z;
+        int railX = (int) Math.floor(cart.x), railY = (int) Math.floor(cart.y), railZ = (int) Math.floor(cart.z);
+        int fx = Integer.MIN_VALUE, fy = railY, fz = 0;
+        for (int step = 18; step >= 6; step--) {
+            double f = step / 20.0;
+            int cx = (int) Math.floor(sx + (tx - sx) * f);
+            int cy = (int) Math.floor(sy + (ty - sy) * f);
+            int cz = (int) Math.floor(sz + (tz - sz) * f);
+            if (cx == railX && cz == railZ && cy == railY) continue;
+            if (canPlaceBlockAt(state, cart.slot, world, cx, cy, cz, false)) {
+                org.bukkit.block.Block blk = world.getBlockAt(cx, cy, cz);
+                if ((blk.getType().isAir() || blk.getType() == org.bukkit.Material.FIRE)
+                        && blk.getRelative(0, -1, 0).getType().isSolid()) {
+                    fx = cx; fy = cy; fz = cz;
+                    break;
+                }
+            }
+        }
+        if (fx == Integer.MIN_VALUE) {
+            for (int[] off : new int[][] {{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
+                int cx = railX + off[0], cz = railZ + off[1];
+                if (!canPlaceBlockAt(state, cart.slot, world, cx, railY, cz, false)) continue;
+                org.bukkit.block.Block blk = world.getBlockAt(cx, railY, cz);
+                if (blk.getType().isAir() && blk.getRelative(0, -1, 0).getType().isSolid()) {
+                    fx = cx; fy = railY; fz = cz;
+                    break;
+                }
+            }
+        }
+        if (fx == Integer.MIN_VALUE) return false;
+        org.bukkit.block.Block fireBlock = world.getBlockAt(fx, fy, fz);
+        if (fireBlock.getType() != org.bukkit.Material.FIRE) {
+            if (!permanentBlocks) temporaryBlocks.schedule(state.worldIndex[cart.slot], fx, fy, fz,
+                    (short) fireBlock.getType().ordinal(), (short) org.bukkit.Material.FIRE.ordinal(), (int) tick, 60);
+            fireBlock.setType(org.bukkit.Material.FIRE, false);
+            terrain.markExternalBlockChange(fireBlock);
+        }
+        showInHand(state, cart.slot, org.bukkit.Material.FLINT_AND_STEEL);
+        forViewersOf(state, cart.slot, viewer -> send(viewer, packets.swing(state.entityId[cart.slot])));
+        world.playSound(fireBlock.getLocation(), org.bukkit.Sound.ITEM_FLINTANDSTEEL_USE, 1.0f, 1.0f);
+        cart.fireX = fx;
+        cart.fireY = fy;
+        cart.fireZ = fz;
+        cart.firePlaced = true;
+        return true;
+    }
+
+    private static boolean rayHitsBlock(double sx, double sy, double sz, double tx, double ty, double tz,
+                                        int bx, int by, int bz) {
+        for (int i = 0; i <= 16; i++) {
+            double f = i / 16.0;
+            if ((int) Math.floor(sx + (tx - sx) * f) == bx
+                    && (int) Math.floor(sy + (ty - sy) * f) == by
+                    && (int) Math.floor(sz + (tz - sz) * f) == bz) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private void shootCartArrow(CrowdState state, Cart cart, org.bukkit.World world) {
         cart.arrowShot = true;
         double dx = cart.x - state.x[cart.slot], dz = cart.z - state.z[cart.slot];
@@ -1048,32 +1123,51 @@ public final class NpcRuntime {
             sz = state.z[cart.slot];
         }
         if (!world.isChunkLoaded((int) Math.floor(sx) >> 4, (int) Math.floor(sz) >> 4)) return;
-        int flightTicks = cart.crossbowMode ? 2
-                : (hasClearRay(world, sx, sy + 0.5, sz, cart.x, cart.y + 2.8, cart.z) ? 14 : 10);
-        double dragSum = 0.0, gravDrop = 0.0, gVel = 0.0, d = 1.0;
-        for (int k = 0; k < flightTicks; k++) {
-            dragSum += d;
-            gravDrop += gVel;
-            d *= 0.99;
-            gVel = gVel * 0.99 - 0.05;
-        }
+        double vx, vy, vz;
+        float arrowSpeed;
         double targetAimY = cart.crossbowMode ? cart.y + 0.35 : cart.y + 0.42;
-        double vx = (cart.x - sx) / dragSum;
-        double vy = (targetAimY - sy - gravDrop) / dragSum;
-        double vz = (cart.z - sz) / dragSum;
+        if (cart.crossbowMode) {
+            double ax = cart.x - sx, ay = targetAimY - sy, az = cart.z - sz;
+            double dist = Math.max(0.1, Math.sqrt(ax * ax + ay * ay + az * az));
+            double travelTicks = dist / 3.15;
+            ay += 0.5 * 0.05 * travelTicks * travelTicks;
+            double len = Math.max(0.1, Math.sqrt(ax * ax + ay * ay + az * az));
+            vx = ax / len * 3.15;
+            vy = ay / len * 3.15;
+            vz = az / len * 3.15;
+            arrowSpeed = 3.15f;
+        } else {
+            int flightTicks = hasClearRay(world, sx, sy + 0.5, sz, cart.x, cart.y + 2.8, cart.z) ? 14 : 10;
+            double dragSum = 0.0, gravDrop = 0.0, gVel = 0.0, d = 1.0;
+            for (int k = 0; k < flightTicks; k++) {
+                dragSum += d;
+                gravDrop += gVel;
+                d *= 0.99;
+                gVel = gVel * 0.99 - 0.05;
+            }
+            vx = (cart.x - sx) / dragSum;
+            vy = (targetAimY - sy - gravDrop) / dragSum;
+            vz = (cart.z - sz) / dragSum;
+            arrowSpeed = (float) Math.max(0.1, Math.sqrt(vx * vx + vy * vy + vz * vz));
+        }
         org.bukkit.util.Vector velocity = new org.bukkit.util.Vector(vx, vy, vz);
         org.bukkit.entity.Arrow arrow = world.spawnArrow(new org.bukkit.Location(world, sx, sy, sz), velocity,
-                (float) Math.max(0.1, velocity.length()), 0.0f);
+                arrowSpeed, 0.0f);
         ((org.bukkit.craftbukkit.entity.CraftEntity) arrow).getHandle().setDeltaMovement(vx, vy, vz);
         net.minecraft.world.item.ItemStack bowNms = bowItemFor(cart.slot);
-        boolean fire = state.flameBow[cart.slot] != 0 || cart.crossbowMode;
+        boolean fire = state.flameBow[cart.slot] != 0
+                || (cart.crossbowMode && cart.firePlaced
+                && world.getBlockAt(cart.fireX, cart.fireY, cart.fireZ).getType() == org.bukkit.Material.FIRE
+                && rayHitsBlock(sx, sy, sz, cart.x, targetAimY, cart.z, cart.fireX, cart.fireY, cart.fireZ));
         if (bowNms != null && !bowNms.isEmpty()) {
             org.bukkit.inventory.ItemStack bukkitBow = org.bukkit.craftbukkit.inventory.CraftItemStack.asBukkitCopy(bowNms);
             arrow.setWeapon(bukkitBow);
             if (bukkitBow.getEnchantmentLevel(org.bukkit.enchantments.Enchantment.FLAME) > 0) fire = true;
+            int piercing = bukkitBow.getEnchantmentLevel(org.bukkit.enchantments.Enchantment.PIERCING);
+            if (piercing > 0) arrow.setPierceLevel(piercing);
         }
-        if (fire) arrow.setFireTicks(2000);
-        arrow.setDamage(1.0);
+        if (fire) arrow.setFireTicks(cart.crossbowMode ? 100 : 2000);
+        arrow.setDamage(cart.crossbowMode ? 2.0 : 1.0);
         arrow.setCritical(false);
         arrow.setPickupStatus(org.bukkit.entity.AbstractArrow.PickupStatus.DISALLOWED);
         arrow.setPersistent(false);
@@ -1081,7 +1175,12 @@ public final class NpcRuntime {
         arrowsOut.add(new Object[] {arrow, tick + 80});
         state.arrowsUsed[cart.slot]++;
         final double shotX = sx, shotY = sy, shotZ = sz;
-        forViewersOf(state, cart.slot, viewer -> send(viewer, packets.bowShot(shotX, shotY, shotZ, tick * 31L + cart.slot)));
+        if (cart.crossbowMode) {
+            world.playSound(new org.bukkit.Location(world, shotX, shotY, shotZ),
+                    org.bukkit.Sound.ITEM_CROSSBOW_SHOOT, 1.0f, 1.0f);
+        } else {
+            forViewersOf(state, cart.slot, viewer -> send(viewer, packets.bowShot(shotX, shotY, shotZ, tick * 31L + cart.slot)));
+        }
     }
 
     private void spawnCartMinecart(CrowdState state, Cart cart, org.bukkit.World world) {
@@ -1139,21 +1238,16 @@ public final class NpcRuntime {
             } else if (cart.crossbowMode) {
                 if (age >= 1 && cart.railPlaced && !cart.cartSpawned) {
                     spawnCartMinecart(state, cart, world);
-                } else if (age == 2 && cart.cartSpawned && cart.realCart != null && cart.realCart.isValid() && !cart.arrowShot) {
-                    world.playSound(cart.realCart.getLocation(), org.bukkit.Sound.ITEM_FLINTANDSTEEL_USE, 0.9f, 1.15f);
-                    world.spawnParticle(org.bukkit.Particle.FLAME, cart.x, cart.y + 0.45, cart.z, 8, 0.15, 0.1, 0.15, 0.01);
-                    cart.realCart.ignite();
+                } else if (age == 2 && cart.cartSpawned && cart.realCart != null && cart.realCart.isValid() && !cart.firePlaced) {
+                    placeCartFire(state, cart, world);
+                } else if (age >= 3 && cart.cartSpawned && cart.realCart != null && cart.realCart.isValid() && !cart.arrowShot) {
                     net.minecraft.world.item.ItemStack xbow = bowItemFor(cart.slot);
                     showInHand(state, cart.slot, !xbow.isEmpty() ? xbow
                             : org.bukkit.craftbukkit.inventory.CraftItemStack.asNMSCopy(new org.bukkit.inventory.ItemStack(org.bukkit.Material.CROSSBOW)));
                     shootCartArrow(state, cart, world);
                     state.crossbow[cart.slot] = CrowdState.CROSSBOW_EMPTY;
                 } else if (cart.cartSpawned) {
-                    if (cart.realCart == null || cart.realCart.isDead() || !cart.realCart.isValid()) {
-                        it.remove();
-                        restoreHand(state, cart.slot);
-                    } else if (age >= 4) {
-                        cart.realCart.explode();
+                    if (cart.realCart == null || cart.realCart.isDead() || !cart.realCart.isValid() || age >= 24) {
                         it.remove();
                         restoreHand(state, cart.slot);
                     }

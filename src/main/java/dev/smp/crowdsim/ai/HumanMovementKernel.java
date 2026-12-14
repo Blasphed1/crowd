@@ -94,7 +94,7 @@ public final class HumanMovementKernel {
     private static final int CART_BOW_DRAW_AGE = 4;
     private static final int CART_PLACE_DONE_AGE = 13;
     private static final double HT_CART_TO = 5.4;
-    private static final int HT_CART_TICKS = 8, HT_CART_PAUSE_TICKS = 30, HT_CART_PLACE_DONE_AGE = 2, HT_CART_GAP_TICKS = 42;
+    private static final int HT_CART_TICKS = 10, HT_CART_PAUSE_TICKS = 30, HT_CART_PLACE_DONE_AGE = 2, HT_CART_GAP_TICKS = 42;
     private static final double SWAP_MACE_AT = 6.2;
 
     private static final int SKIP_BACK_COOLDOWN = 5;
@@ -105,7 +105,7 @@ public final class HumanMovementKernel {
     private static final double SHOOT_FROM = 8.0, SHOOT_TO = 30.0, SHOOT_CANCEL = 4.0;
     private static final int CROSSBOW_LOAD_TICKS = 25, CROSSBOW_AIM_TICKS = 4;
     private static final int BOW_TICKS = 20, BOW_PAUSE_TICKS = 60, SHOT_GAP_TICKS = 5;
-    private static final double ARROW_SPEED = 2.8;
+    private static final double ARROW_SPEED = 2.8, CROSSBOW_ARROW_SPEED = 3.15;
     private static final int CART_GAP_TICKS = 100;
     private static final float CART_MIN_HEALTH = 12.0f;
 
@@ -1165,7 +1165,7 @@ public final class HumanMovementKernel {
                 } else {
 
                     double flight = SkillTier.knows(in, actor, SkillTier.Discipline.BOW, SkillTier.HT4)
-                            ? apart / ARROW_SPEED : 0.0;
+                            ? apart / (crossbow != 0 ? CROSSBOW_ARROW_SPEED : ARROW_SPEED) : 0.0;
                     out.shotX[actor] = foundTargetX + targetVx * flight;
                     out.shotY[actor] = foundTargetY;
                     out.shotZ[actor] = foundTargetZ + targetVz * flight;
@@ -1272,17 +1272,19 @@ public final class HumanMovementKernel {
         int cartTotalTicks = wraithCartActor ? HT_CART_TICKS : CART_TICKS;
         int cartAge = carting ? cartTotalTicks - Math.max(0, out.cartTimer[actor]) : -1;
         boolean cartDrawingBow = carting && in.flameBow[actor] != 0 && cartAge <= CART_BOW_DRAW_AGE && bowSlot >= 0;
-        boolean cartUsingCrossbow = carting && wraithCartActor && cartAge >= 2 && bowSlot >= 0;
+        boolean cartUsingCrossbow = carting && wraithCartActor && cartAge >= 3 && bowSlot >= 0;
         if (cartDrawingBow || cartUsingCrossbow) {
             desiredSlot = bowSlot;
             draw = 0;
-            if (cartUsingCrossbow && cartAge == 2 && out.crossbow[actor] == CrowdState.CROSSBOW_LOADED) {
+            if (cartUsingCrossbow && cartAge == 3 && out.crossbow[actor] == CrowdState.CROSSBOW_LOADED) {
                 out.crossbow[actor] = CrowdState.CROSSBOW_EMPTY;
             }
         } else if (carting) {
             int railSlot = findItemKind(in, actor, ItemKinds.RAIL);
             int minecartSlot = findItemKind(in, actor, ItemKinds.TNT_MINECART);
-            if ((wraithCartActor ? cartAge >= 1 : cartAge >= 10) && minecartSlot >= 0) desiredSlot = minecartSlot;
+            int flintSlot = findItemKind(in, actor, ItemKinds.FLINT_AND_STEEL);
+            if (wraithCartActor && cartAge == 2 && flintSlot >= 0) desiredSlot = flintSlot;
+            else if ((wraithCartActor ? cartAge >= 1 : cartAge >= 10) && minecartSlot >= 0) desiredSlot = minecartSlot;
             else if (railSlot >= 0) desiredSlot = railSlot;
             else desiredSlot = held;
             draw = 0;

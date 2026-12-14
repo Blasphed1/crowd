@@ -28,6 +28,7 @@ public final class ItemKinds {
     public static final byte ROCKET = 20;
     public static final byte RAIL = 21;
     public static final byte TNT_MINECART = 22;
+    public static final byte FLINT_AND_STEEL = 23;
 
     private ItemKinds() { }
 
@@ -59,6 +60,7 @@ public final class ItemKinds {
         if (stack.is(Items.RAIL) || stack.is(Items.POWERED_RAIL) || stack.is(Items.DETECTOR_RAIL)
                 || stack.is(Items.ACTIVATOR_RAIL)) return RAIL;
         if (stack.is(Items.TNT_MINECART)) return TNT_MINECART;
+        if (stack.is(Items.FLINT_AND_STEEL)) return FLINT_AND_STEEL;
         if (stack.getItem() instanceof BlockItem) return BLOCK;
         return OTHER;
     }
