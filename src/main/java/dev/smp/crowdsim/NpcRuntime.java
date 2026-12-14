@@ -342,9 +342,9 @@ public final class NpcRuntime {
         setMaxAttackers(plugin.getConfig().getInt("combat.max-attackers-per-player", 3));
         setSwarmLonePlayer(plugin.getConfig().getBoolean("combat.swarm-lone-player", true));
         kernel.setSharpFighting(plugin.getConfig().getBoolean("combat.smart-fighting", true));
-        kernel.setNoSlowdown(plugin.getConfig().getBoolean("combat.no-slowdown", true));
+        kernel.setNoSlowdown(plugin.getConfig().getBoolean("combat.no-slowdown", false));
         kernel.setClimbWalls(plugin.getConfig().getBoolean("combat.climb-walls", false));
-        kernel.setPearls(0);
+        kernel.setPearls(plugin.getConfig().getInt("combat.pearls", 4));
         websPerLife = Math.max(0, Math.min(Byte.MAX_VALUE, plugin.getConfig().getInt("combat.webs", 2)));
         kernel.setArrows(plugin.getConfig().getInt("combat.arrows", 4));
         kernel.setCarts(plugin.getConfig().getInt("combat.carts", 2));
@@ -416,6 +416,16 @@ public final class NpcRuntime {
         if (dead && creditNames[slot] != null && tick - creditTick[slot] <= 100) leaderboard.credit(creditNames[slot]);
         int id = state.entityId[slot];
         if ((events & NpcDamage.EVENT_PEARL) != 0 && state.pearlTimer[slot] > 0) throwPearl(state, slot);
+        if ((events & NpcDamage.EVENT_PEARL_LAND) != 0) {
+            org.bukkit.World world = terrain.worldAt(state.worldIndex[slot]);
+            if (world != null) {
+                world.spawnParticle(org.bukkit.Particle.PORTAL,
+                        new org.bukkit.Location(world, state.x[slot], state.y[slot] + 0.8, state.z[slot]),
+                        24, 0.35, 0.55, 0.35, 0.2);
+            }
+            forViewersOf(state, slot, viewer -> send(viewer,
+                    packets.pearlLand(state.x[slot], state.y[slot], state.z[slot], tick * 31L + slot)));
+        }
         if ((events & NpcDamage.EVENT_WIND_THROW) != 0) throwWindCharge(state, slot);
         if ((events & NpcDamage.EVENT_POT_HOLD) != 0) holdPotionInHand(state, slot);
         if ((events & NpcDamage.EVENT_POT_DRAW) != 0) throwPotion(state, slot);
@@ -608,10 +618,11 @@ public final class NpcRuntime {
         double nx = -Math.sin(yawRad), nz = Math.cos(yawRad);
         int tSlot = state.combatTargetSlot[slot];
         int tPid = state.combatTargetPlayerId[slot];
-        double tx = 0.0, tz = 0.0;
+        double tx = 0.0, ty = 0.0, tz = 0.0;
         boolean hasTarget = false;
         if (tSlot >= 0 && tSlot < state.capacity && (state.flags[tSlot] & CrowdState.ACTIVE) != 0) {
             tx = state.x[tSlot] - state.x[slot];
+            ty = state.y[tSlot] - state.y[slot];
             tz = state.z[tSlot] - state.z[slot];
             hasTarget = true;
         } else if (tPid >= 0) {
@@ -619,25 +630,27 @@ public final class NpcRuntime {
                     players, players.count, tPid, state.worldIndex[slot], state.rank[slot]);
             if (pIdx >= 0) {
                 tx = players.x[pIdx] - state.x[slot];
+                ty = players.y[pIdx] - state.y[slot];
                 tz = players.z[pIdx] - state.z[slot];
                 hasTarget = true;
             }
         }
-        if (hasTarget) {
-            double len = Math.hypot(tx, tz);
-            if (len > 1.0e-4) {
-                nx = tx / len;
-                nz = tz / len;
-            }
+        double distXZ = Math.hypot(tx, tz);
+        if (hasTarget && distXZ > 1.0e-4) {
+            nx = tx / distXZ;
+            nz = tz / distXZ;
         }
+        boolean climbOrChaseBoost = hasTarget && (ty > 2.0 || distXZ > 5.0);
+        double backOff = climbOrChaseBoost ? 0.38 : 0.16;
+        double horizVel = climbOrChaseBoost ? 0.26 : 0.12;
         int id = state.entityId[slot];
         showInHand(state, slot, org.bukkit.Material.WIND_CHARGE);
         forViewersOf(state, slot, viewer -> send(viewer, packets.swing(id)));
         handsToRestore.add(new long[] {slot, id, tick + 4});
         org.bukkit.Location spawnAt = new org.bukkit.Location(
-                world, state.x[slot] - nx * 0.16, state.y[slot] + 0.38, state.z[slot] - nz * 0.16,
+                world, state.x[slot] - nx * backOff, state.y[slot] + 0.38, state.z[slot] - nz * backOff,
                 state.yaw[slot], 82.0f);
-        final org.bukkit.util.Vector throwVel = new org.bukkit.util.Vector(-nx * 0.12, -1.35, -nz * 0.12);
+        final org.bukkit.util.Vector throwVel = new org.bukkit.util.Vector(-nx * horizVel, -1.32, -nz * horizVel);
         world.spawn(spawnAt, org.bukkit.entity.WindCharge.class, wc -> {
             wc.setVelocity(throwVel);
             wc.setPersistent(false);
@@ -2792,9 +2805,7 @@ public final class NpcRuntime {
 
     private void applyKitStats(CrowdState state, int slot, LoadoutRegistry.Kit kit) {
         state.loadoutId[slot] = kit.id();
-        boolean breakable = isNull(slot) || state.rank[slot] > 0 || kit.name().startsWith("null_")
-                || kit.name().contains("commander") || kit.name().startsWith("general_");
-        state.armorBreakable[slot] = (byte) (breakable ? 1 : 0);
+        state.armorBreakable[slot] = 1;
         state.armorBrokenMask[slot] = 0;
         state.armorJustBrokeMask[slot] = 0;
         for (int piece = 0; piece < 4; piece++) {
@@ -3140,7 +3151,7 @@ public final class NpcRuntime {
             }
             for (org.bukkit.entity.TNTPrimed tnt
                     : world.getEntitiesByClass(org.bukkit.entity.TNTPrimed.class)) {
-                if (tnt.isDead() || !tnt.isValid()) continue;
+                if (tnt.isDead() || !tnt.isValid() || tnt.getFuseTicks() > 8) continue;
                 org.bukkit.Location at = tnt.getLocation();
                 org.bukkit.util.Vector vel = tnt.getVelocity();
                 int lead = Math.min(4, Math.max(0, tnt.getFuseTicks()));
@@ -3150,29 +3161,40 @@ public final class NpcRuntime {
             for (org.bukkit.entity.Creeper creeper
                     : world.getEntitiesByClass(org.bukkit.entity.Creeper.class)) {
                 if (creeper.isDead() || !creeper.isValid()) continue;
-                if (!creeper.isIgnited() && creeper.getFuseTicks() <= 0 && creeper.getTarget() == null) continue;
+                if (!creeper.isIgnited() && creeper.getFuseTicks() <= 0) continue;
+                int remaining = Math.max(0, creeper.getMaxFuseTicks() - creeper.getFuseTicks());
+                if (remaining > 8) continue;
                 org.bukkit.Location at = creeper.getLocation();
                 kernel.addCartThreat(wi, creeper.getEntityId(), at.getX(), at.getY(), at.getZ(), true);
             }
         }
         for (CreeperMove go : creeperMoves) {
             if (go.move == CreeperTech.Move.JUMP_PAD) continue;
+            long age = tick - go.start;
             if (go.move == CreeperTech.Move.WEB) {
+                if (20L - age > 8L) continue;
                 double wx = Math.floor(go.fromX + go.dirX * 1.6) + 0.5;
                 double wz = Math.floor(go.fromZ + go.dirZ * 1.6) + 0.5;
                 int id = go.tntA >= 0 ? go.tntA : (go.actorId ^ 0x515151);
                 kernel.addCartThreat(go.worldIndex, id, wx, Math.floor(go.fromY) + 0.5, wz, true);
             } else if (go.move == CreeperTech.Move.CREEPER_THROW) {
-                boolean airborne = tick - go.start >= 4;
+                if (4L + go.flight - age > 8L) continue;
+                boolean airborne = age >= 4;
                 int id = go.creeperA >= 0 ? go.creeperA : (go.actorId ^ 0x616161);
                 kernel.addCartThreat(go.worldIndex, id,
                         airborne ? go.aimX : go.px, airborne ? go.aimY + 0.3 : go.py, airborne ? go.aimZ : go.pz, true);
             } else if (!go.launched) {
+                if (go.lobAt - age > 8L) continue;
                 double cx = go.fromX + go.dirX * 2.0, cz = go.fromZ + go.dirZ * 2.0;
                 int id = go.tntA >= 0 ? go.tntA : (go.creeperA >= 0 ? go.creeperA : (go.actorId ^ 0x717171));
                 kernel.addCartThreat(go.worldIndex, id, cx, go.fromY + 0.5, cz, true);
-            } else if (!go.fired || go.move == CreeperTech.Move.DUNK) {
-                int id = go.tntA >= 0 ? go.tntA : (go.tntB >= 0 ? go.tntB : (go.actorId ^ 0x727272));
+            } else if (!go.fired) {
+                if (go.lobAt + go.flight - age > 8L) continue;
+                int id = go.tntA >= 0 ? go.tntA : (go.actorId ^ 0x727272);
+                kernel.addCartThreat(go.worldIndex, id, go.aimX, go.aimY + 0.5, go.aimZ, true);
+            } else if (go.move == CreeperTech.Move.DUNK && !go.launchedB) {
+                if (go.lobAt + go.flight + 8L - age > 8L) continue;
+                int id = go.tntB >= 0 ? go.tntB : (go.actorId ^ 0x737373);
                 kernel.addCartThreat(go.worldIndex, id, go.aimX, go.aimY + 0.5, go.aimZ, true);
             }
         }
@@ -4148,7 +4170,25 @@ public final class NpcRuntime {
                         placeX = webX; placeY = aboveY; placeZ = webZ;
                     }
                 }
-                // Otherwise place directly on the cobweb or adjacent supported cell touching it
+                // Prefer adjacent air touching the cobweb stack so real flowing water washes the webs away.
+                if (placeX == Integer.MIN_VALUE) {
+                    int[][] offsets = {{1, 1, 0}, {-1, 1, 0}, {0, 1, 1}, {0, 1, -1},
+                            {1, 0, 0}, {-1, 0, 0}, {0, 0, 1}, {0, 0, -1}};
+                    int[] yLevels = botWebY < topWebY ? new int[] {topWebY, botWebY} : new int[] {botWebY};
+                    for (int baseY : yLevels) {
+                        for (int[] off : offsets) {
+                            int nx = webX + off[0], ny = baseY + off[1], nz = webZ + off[2];
+                            if (ny < world.getMinHeight() || ny >= world.getMaxHeight()) continue;
+                            org.bukkit.block.Block cand = world.getBlockAt(nx, ny, nz);
+                            if (cand.getType().isAir() && hasAdjacentSupport(world, nx, ny, nz)
+                                    && hasVanillaReachAndLos(eyeX, eyeY, eyeZ, world, nx, ny, nz, VANILLA_PLACE_REACH)) {
+                                placeX = nx; placeY = ny; placeZ = nz;
+                                break;
+                            }
+                        }
+                        if (placeX != Integer.MIN_VALUE) break;
+                    }
+                }
                 if (placeX == Integer.MIN_VALUE) {
                     int[] yTry = botWebY < topWebY ? new int[] {topWebY, botWebY} : new int[] {botWebY};
                     for (int wy : yTry) {
@@ -4156,20 +4196,6 @@ public final class NpcRuntime {
                         if (isWaterReplaceable(atWeb) && hasAdjacentSupport(world, webX, wy, webZ)
                                 && hasVanillaReachAndLos(eyeX, eyeY, eyeZ, world, webX, wy, webZ, VANILLA_PLACE_REACH)) {
                             placeX = webX; placeY = wy; placeZ = webZ;
-                            break;
-                        }
-                    }
-                }
-                if (placeX == Integer.MIN_VALUE) {
-                    int[][] offsets = {{1, 1, 0}, {-1, 1, 0}, {0, 1, 1}, {0, 1, -1},
-                            {1, 0, 0}, {-1, 0, 0}, {0, 0, 1}, {0, 0, -1}};
-                    for (int[] off : offsets) {
-                        int nx = webX + off[0], ny = topWebY + off[1], nz = webZ + off[2];
-                        if (ny < world.getMinHeight() || ny >= world.getMaxHeight()) continue;
-                        org.bukkit.block.Block cand = world.getBlockAt(nx, ny, nz);
-                        if (isWaterReplaceable(cand) && hasAdjacentSupport(world, nx, ny, nz)
-                                && hasVanillaReachAndLos(eyeX, eyeY, eyeZ, world, nx, ny, nz, VANILLA_PLACE_REACH)) {
-                            placeX = nx; placeY = ny; placeZ = nz;
                             break;
                         }
                     }
@@ -4211,7 +4237,7 @@ public final class NpcRuntime {
             world.playSound(target.getLocation(), org.bukkit.Sound.ITEM_BUCKET_EMPTY, 0.8f, 1.0f);
             waterMlgActive[actor] = true;
             waterMlgIsWebDrain[actor] = true;
-            waterMlgScoopTick[actor] = tick + 4L;
+            waterMlgScoopTick[actor] = tick + 9L;
             waterMlgPlacedTick[actor] = tick;
             waterMlgPlaceX[actor] = px;
             waterMlgPlacementY[actor] = py;
@@ -4305,21 +4331,6 @@ public final class NpcRuntime {
             boolean actorUnavailable = (state.flags[actor] & CrowdState.ACTIVE) == 0
                     || (state.flags[actor] & CrowdState.DEAD) != 0;
             if (waterMlgIsWebDrain[actor]) {
-                if (tick == waterMlgPlacedTick[actor] + 2L) {
-                    org.bukkit.World world = terrain.worldAt(state.worldIndex[actor]);
-                    if (world != null) {
-                        int px = waterMlgPlaceX[actor], py = waterMlgPlacementY[actor], pz = waterMlgPlaceZ[actor];
-                        for (int dy = 0; dy >= -2; dy--) {
-                            int wy = py + dy;
-                            if (wy < world.getMinHeight() || wy >= world.getMaxHeight()) continue;
-                            org.bukkit.block.Block web = world.getBlockAt(px, wy, pz);
-                            if (web.getType() == org.bukkit.Material.COBWEB) {
-                                web.breakNaturally();
-                                terrain.markExternalBlockChange(web);
-                            }
-                        }
-                    }
-                }
                 if (actorUnavailable) waterMlgScoopTick[actor] = tick;
             } else {
                 boolean landed = (state.flags[actor] & CrowdState.GROUNDED) != 0
@@ -4342,8 +4353,8 @@ public final class NpcRuntime {
                     org.bukkit.Material[] materials = org.bukkit.Material.values();
                     if (temporaryWaterCell.originalType >= 0
                             && temporaryWaterCell.originalType < materials.length)
-                        block.setType(materials[temporaryWaterCell.originalType], false);
-                    else block.setType(org.bukkit.Material.AIR, false);
+                        block.setType(materials[temporaryWaterCell.originalType], UtilityPlacementRules.APPLY_FLUID_PHYSICS);
+                    else block.setType(org.bukkit.Material.AIR, UtilityPlacementRules.APPLY_FLUID_PHYSICS);
                     terrain.markExternalBlockChange(block);
                     if (waterMlgIsWebDrain[actor]) {
                         world.playSound(block.getLocation(), org.bukkit.Sound.ITEM_BUCKET_FILL, 0.8f, 1.0f);

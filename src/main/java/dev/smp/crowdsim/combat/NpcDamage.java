@@ -48,7 +48,7 @@ public final class NpcDamage {
         state.damageKind[slot] = (byte) kind.ordinal();
         state.attackerSlot[slot] = attackerSlot;
         float damage = mitigate(state, slot, kind, effective, breachLevel);
-        if (!immune && !kind.bypassesArmor() && state.armorBreakable[slot] != 0 && amount > 0.0f) {
+        if (!immune && !kind.bypassesArmor() && amount > 0.0f) {
             damageArmor(state, slot, amount);
         }
         float absorbed = Math.min(state.absorption[slot], damage);

@@ -81,13 +81,13 @@ combat:
   # Every PvP NPC within 256 blocks goes for the nearest player who can be attacked, and none fight each other.
   swarm-lone-player: true
   # Eating, shields and sneaking do not slow a PvP NPC. At a wall it builds up with blocks from its kit.
-  no-slowdown: true
+  no-slowdown: false
   # Let them scale sheer walls like spiders instead.
   climb-walls: false
   # Against players, NPCs head them off, surround them, crit and block whoever is aimed at (shield kits only).
   smart-fighting: true
   # Ender pearls each NPC throws to catch a player 14 to 48 blocks away, per life. 0 turns it off.
-  pearls: 0
+  pearls: 4
   # Cobwebs each NPC can put under a close player, per life; they vanish after 5 seconds. 0 turns it off.
   webs: 2
   # Bow shots each NPC has per life, at players 8 to 30 blocks away. 0 turns it off.
