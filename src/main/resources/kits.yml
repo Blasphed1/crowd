@@ -294,6 +294,7 @@ kits:
     offhand: totem_of_undying
     hotbar:
       - {material: netherite_sword, enchants: {sharpness: 4}}
+      - {material: netherite_axe, enchants: {sharpness: 4}}
       - {material: creeper_spawn_egg, amount: 64}
       - {material: tnt, amount: 64}
       - {material: golden_apple, amount: 64}
@@ -452,6 +453,7 @@ kits:
     offhand: totem_of_undying
     hotbar:
       - {material: netherite_sword, enchants: {sharpness: 5}}
+      - {material: netherite_axe, enchants: {sharpness: 5}}
       - {material: mace, enchants: {density: 3}}
       - {material: wind_charge, amount: 64}
       - {material: golden_apple, amount: 64}
@@ -475,6 +477,7 @@ kits:
     offhand: totem_of_undying
     hotbar:
       - {material: netherite_sword, enchants: {sharpness: 5}}
+      - {material: netherite_axe, enchants: {sharpness: 5}}
       - {material: netherite_spear, enchants: {sharpness: 5}}
       - {material: golden_apple, amount: 64}
       - {material: ender_pearl, amount: 16}

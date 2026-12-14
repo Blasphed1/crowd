@@ -6,7 +6,7 @@ import dev.smp.crowdsim.state.Habits;
 import dev.smp.crowdsim.kit.ItemKinds;
 public final class FighterBrain {
 
-    public static final int AXE_DRAW_TICKS = 5;
+    public static final int AXE_DRAW_TICKS = 2;
     private static final int SHIELD_RELEASE_TICKS = 3;
     private static final int FACING_DEGREES = 30;
 

@@ -51,7 +51,7 @@ public final class HumanMovementKernel {
     private static final double FLANKING_STEP = Math.toRadians(35.0);
     private static final double ITEM_USE_SPEED = 0.86;
     private static final double COVER_IF_BEYOND = 4.0;
-    private static final int AXE_LOCKOUT_TICKS = 16;
+    private static final int AXE_LOCKOUT_TICKS = 4;
     private static final double GUARD_BEYOND = 3.0;
     private static final double SNEAK_WITHIN = 6.0;
     private static final double SNEAK_SPEED = 1.3;

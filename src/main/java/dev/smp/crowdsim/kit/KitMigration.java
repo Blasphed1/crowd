@@ -9,7 +9,7 @@ import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.file.YamlConfiguration;
 
 public final class KitMigration {
-    public static final int VERSION = 10, PROFILES = 5;    private static final Set<String> TAKEN_OUT = Set.of("end_crystal", "respawn_anchor", "glowstone", "crossbow");
+    public static final int VERSION = 11, PROFILES = 5;    private static final Set<String> TAKEN_OUT = Set.of("end_crystal", "respawn_anchor", "glowstone", "crossbow");
 
     private static final Map<String, String> WEAKER_TIERS = Map.of(
             "null_soldier", "ht4:20, lt3:30, ht3:30, lt2:15, ht2:4, lt1:1",
@@ -31,6 +31,7 @@ public final class KitMigration {
             if (was < 8) equipWraithFlameBow(kits);
             if (was < 9) limitWraithSingleTotem(kits);
             if (was < 10) upgradeWraithMaceAndAxe(kits);
+            if (was < 11) ensureAllFighterAxes(kits);
             giveBuffs(kits);
             return true;
         }
@@ -61,8 +62,35 @@ public final class KitMigration {
         equipWraithFlameBow(kits);
         limitWraithSingleTotem(kits);
         upgradeWraithMaceAndAxe(kits);
+        ensureAllFighterAxes(kits);
         giveBuffs(kits);
         return true;
+    }
+
+    private static void ensureAllFighterAxes(YamlConfiguration kits) {
+        ConfigurationSection all = kits.getConfigurationSection("kits");
+        if (all == null) return;
+        for (String kit : all.getKeys(false)) {
+            if (!fights(kits, kit)) continue;
+            List<?> hotbar = kits.getList("kits." + kit + ".hotbar");
+            if (hotbar == null || hotbar.size() >= 9) continue;
+            boolean hasAxe = false;
+            for (Object item : hotbar) {
+                String mat = item instanceof Map<?, ?> map ? String.valueOf(map.get("material"))
+                        : item instanceof ConfigurationSection s ? s.getString("material", "") : String.valueOf(item);
+                if (mat.endsWith("_axe")) {
+                    hasAxe = true;
+                    break;
+                }
+            }
+            if (!hasAxe) {
+                List<Object> updated = new ArrayList<>(hotbar);
+                updated.add(new java.util.LinkedHashMap<>(Map.of(
+                        "material", "netherite_axe",
+                        "enchants", new java.util.LinkedHashMap<>(Map.of("sharpness", 5)))));
+                kits.set("kits." + kit + ".hotbar", updated);
+            }
+        }
     }
 
     private static void upgradeWraithMaceAndAxe(YamlConfiguration kits) {
