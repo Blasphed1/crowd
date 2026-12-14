@@ -220,6 +220,36 @@ kits:
       - {material: splash_potion, potion: strong_swiftness}
       - {material: splash_potion, potion: strong_swiftness}
       - {material: splash_potion, potion: fire_resistance}
+  null_shield:
+    weight: 0
+    armor:
+      helmet: {material: netherite_helmet, enchants: {protection: 3}}
+      chestplate: {material: netherite_chestplate, enchants: {protection: 3}}
+      leggings: {material: netherite_leggings, enchants: {protection: 3}}
+      boots: {material: netherite_boots, enchants: {protection: 3, feather_falling: 4}}
+    offhand: totem_of_undying
+    hotbar:
+      - {material: netherite_sword, enchants: {sharpness: 3}}
+      - {material: netherite_axe, enchants: {sharpness: 3}}
+      - bow
+      - {material: golden_apple, amount: 64}
+      - {material: ender_pearl, amount: 4}
+      - shield
+      - totem_of_undying
+    inventory:
+      - elytra
+      - {material: firework_rocket, amount: 64}
+      - {material: arrow, amount: 64}
+      - {material: cobblestone, amount: 64}
+      - {material: splash_potion, potion: strong_healing}
+      - {material: splash_potion, potion: strong_healing}
+      - {material: splash_potion, potion: strong_healing}
+      - {material: splash_potion, potion: strong_strength}
+      - {material: splash_potion, potion: strong_strength}
+      - {material: splash_potion, potion: strong_swiftness}
+      - {material: splash_potion, potion: strong_swiftness}
+      - {material: splash_potion, potion: fire_resistance}
+      - totem_of_undying
   null_commander:
     weight: 0
     armor:

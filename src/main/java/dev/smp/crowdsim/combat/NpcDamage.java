@@ -103,6 +103,11 @@ public final class NpcDamage {
         if (kind.bypassesShield() || state.hasShield[slot] == 0 || state.itemUseState[slot] != 2
                 || (state.itemUseTicks[slot] & 0xff) < SHIELD_DELAY_TICKS
                 || state.shieldDisabledTicks[slot] > 0) return false;
+        if (state.hasShield[slot] == 2) {
+            int held = state.hotbarSlot[slot] & 0xff;
+            if (state.weaponKindByHotbar[slot * CrowdState.HOTBAR_SIZE + held] != dev.smp.crowdsim.kit.ItemKinds.SHIELD)
+                return false;
+        }
         double yaw = Math.toRadians(state.yaw[slot]);
         double toSourceX = sourceX - state.x[slot], toSourceZ = sourceZ - state.z[slot];
         return -Math.sin(yaw) * toSourceX + Math.cos(yaw) * toSourceZ > 0.0;
@@ -169,6 +174,8 @@ public final class NpcDamage {
         state.blocksUsed[slot] = state.pillarTimer[slot] = state.mealsUsed[slot] = 0;
         state.shakenTicks[slot] = state.commandedBy[slot] = 0;
         state.crystalsUsed[slot] = state.crystalTimer[slot] = 0;
+        state.maceReactTicks[slot] = state.cartReactTicks[slot] = 0;
+        state.cartThreatId[slot] = 0;
         state.anchorsUsed[slot] = 0;
         state.scripted[slot] = 0;
         state.windUsed[slot] = state.windTimer[slot] = 0;

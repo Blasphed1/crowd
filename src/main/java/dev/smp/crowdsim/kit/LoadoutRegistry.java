@@ -193,6 +193,12 @@ public final class LoadoutRegistry {
         kit.respirationLevel = (byte) Math.min(Byte.MAX_VALUE, respiration);
         kit.freezeImmune = freezeImmune;
         kit.shield = armor[4].is(net.minecraft.world.item.Items.SHIELD);
+        for (int h = 0; h < HOTBAR_SIZE; h++) {
+            if (hotbar[h].is(net.minecraft.world.item.Items.SHIELD)) {
+                kit.hotbarShield = true;
+                break;
+            }
+        }
         ItemStack[] pack = new ItemStack[PACK_SIZE];
         for (int i = 0; i < pack.length; i++) pack[i] = bakeItem(definition.pack[i], false);
         kit.pack = pack;
@@ -430,7 +436,7 @@ public final class LoadoutRegistry {
         private short id;
         private float fireEpf, blastEpf, projectileEpf, featherFallingEpf, explosionKnockbackResistance;
         private byte fireProtectionLevel, respirationLevel;
-        private boolean freezeImmune, shield;
+        private boolean freezeImmune, shield, hotbarShield;
         private Supplies supplies = new Supplies();
         private ItemStack[] pack;
         private ItemStack[] digTools = new ItemStack[0];
@@ -484,6 +490,7 @@ public final class LoadoutRegistry {
         public byte respirationLevel() { return respirationLevel; }
         public boolean freezeImmune() { return freezeImmune; }
         public boolean shield() { return shield; }
+        public boolean hotbarShield() { return hotbarShield; }
         public Supplies supplies() { return supplies; }        public float attackDamage(int hotbarSlot) { return attackDamage[hotbarSlot]; }
         public float critBonus(int hotbarSlot) { return critBonus[hotbarSlot]; }
         public int attackCooldownTicks(int hotbarSlot) { return attackCooldownTicks[hotbarSlot]; }

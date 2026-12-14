@@ -1507,7 +1507,7 @@ public final class NpcRuntime {
         LoadoutRegistry.Kit kit = actorKits[slot];
         if (kit == null || (state.flags[slot] & CrowdState.DEAD) != 0) return;
 
-        if (kit.shield())
+        if (kit.shield() && !kit.hotbarShield())
             state.hasShield[slot] = (byte) (state.totemCharges[slot] + state.totemReserve[slot] > 0 ? 0 : 1);
         byte look = offhandLook(state, slot);
         if (look == offhandSent[slot]) return;
@@ -1697,6 +1697,9 @@ public final class NpcRuntime {
                     : randomKit ? loadouts.weightedKit(state.randomState[slot])
                     : pvp ? loadouts.byId(loadouts.teamKitId(state.team[slot])) : loadouts.byId(selectedKitId);
             identify(state, slot);
+            if (isNull(slot) && ("null_soldier".equals(kit.name()) || explicitKit == null && nullSoldiers)) {
+                kit = pickNullArchetype(state.randomState[slot]);
+            }
             actorKits[slot] = kit;
             actorLoadoutPackets[slot] = new ActorLoadoutPackets(state.entityId[slot], kit, packets, glint);
             applyKitStats(state, slot, kit);
@@ -1737,6 +1740,11 @@ public final class NpcRuntime {
             String kit = profiles.require(key).kit();
             if (kit == null || complete.contains("kits." + kit) || !bundled.contains("kits." + kit)) continue;
             complete.set("kits." + kit, bundled.getConfigurationSection("kits." + kit));
+        }
+        for (String nullKit : new String[] {"null_mace", "null_soldier", "null_shield"}) {
+            if (!complete.contains("kits." + nullKit) && bundled.contains("kits." + nullKit)) {
+                complete.set("kits." + nullKit, bundled.getConfigurationSection("kits." + nullKit));
+            }
         }
         registry.load(complete);
     }
@@ -2236,11 +2244,20 @@ public final class NpcRuntime {
         return nearest.size();
     }
 
+    private LoadoutRegistry.Kit pickNullArchetype(int randomSeed) {
+        int roll = Math.floorMod(randomSeed, 100);
+        String name = roll < 50 ? "null_mace" : roll < 85 ? "null_soldier" : "null_shield";
+        return loadouts.require(name);
+    }
+
     private void recast(CrowdState state, int slot, Profiles.Profile profile, LoadoutRegistry.Kit kit) {
         names.release(slot);
         pendingProfile = profile;
         try { identify(state, slot); }
         finally { pendingProfile = null; }
+        if ("null_soldier".equals(kit.name())) {
+            kit = pickNullArchetype(state.randomState[slot]);
+        }
         actorKits[slot] = kit;
         actorLoadoutPackets[slot] = new ActorLoadoutPackets(state.entityId[slot], kit, packets, glint);
         NpcDamage.reset(state, slot);
@@ -2531,7 +2548,7 @@ public final class NpcRuntime {
         state.fireProtectionLevel[slot] = kit.fireProtectionLevel();
         state.respirationLevel[slot] = kit.respirationLevel();
         state.freezeImmune[slot] = (byte) (kit.freezeImmune() ? 1 : 0);
-        state.hasShield[slot] = (byte) (kit.shield() ? 1 : 0);
+        state.hasShield[slot] = (byte) (kit.shield() ? 1 : kit.hotbarShield() ? 2 : 0);
         Supplies supplies = kit.supplies();
         state.potsCarried[slot] = (byte) supplies.pots();
         state.pearlsCarried[slot] = (byte) supplies.pearls();
@@ -2563,7 +2580,7 @@ public final class NpcRuntime {
         int reserve = Math.max(0, supplies.totems() - (kit.offhandKind() == ItemKinds.TOTEM ? 1 : 0));
         CombatGenomeRules.equipTotems(state, slot, kit.offhandKind() == ItemKinds.TOTEM, reserve);
 
-        if (kit.shield() && reserve > 0) state.hasShield[slot] = 0;
+        if (kit.shield() && !kit.hotbarShield() && reserve > 0) state.hasShield[slot] = 0;
         int selected = state.hotbarSlot[slot] & 0xff;
         state.attackDamage[slot] = kit.attackDamage(selected);
         state.attackCooldownPeriod[slot] = (short) kit.attackCooldownTicks(selected);
@@ -2824,8 +2841,24 @@ public final class NpcRuntime {
                 players.yaw[before] = player.getLocation().getYaw();
                 players.charge[before] = ((CraftPlayer) player).getHandle().getAttackStrengthScale(0.0f);
                 players.health[before] = (float) (player.getHealth() + player.getAbsorptionAmount());
-                players.elyMacer[before] = hunterOfFliers && isElyMacer(player);
+                boolean hasElyMace = isElyMacer(player);
+                players.elyMacer[before] = hunterOfFliers && hasElyMace;
+                players.elyMacerDiving[before] = hasElyMace && isDivingWithElytra(player);
             }
+        }
+        kernel.clearCartThreats();
+        for (int wi = 0; wi < worldsCount; wi++) {
+            org.bukkit.World world = terrain.worldAt(wi);
+            if (world == null) continue;
+            for (org.bukkit.entity.minecart.ExplosiveMinecart cart
+                    : world.getEntitiesByClass(org.bukkit.entity.minecart.ExplosiveMinecart.class)) {
+                if (cart.isDead() || !cart.isValid()) continue;
+                org.bukkit.Location at = cart.getLocation();
+                kernel.addCartThreat(wi, cart.getEntityId(), at.getX(), at.getY(), at.getZ());
+            }
+        }
+        for (Cart cart : burningCarts) {
+            kernel.addCartThreat(cart.worldIndex, cart.cartEntity, cart.x, cart.y, cart.z);
         }
         router.tick();
         int activeCount = spawner.activeCount();
@@ -3350,6 +3383,12 @@ public final class NpcRuntime {
         for (int hotbar = 0; hotbar < CrowdState.HOTBAR_SIZE; hotbar++)
             if (kit.hotbarItemKind(hotbar) == ItemKinds.MACE) return true;
         return false;
+    }
+
+    private static boolean isDivingWithElytra(Player player) {
+        if (player.isOnGround()) return false;
+        ServerPlayer handle = ((CraftPlayer) player).getHandle();
+        return player.isGliding() || player.getFallDistance() > 1.5f || handle.getDeltaMovement().y < -0.15;
     }
 
     private static boolean isElyMacer(Player player) {

@@ -22,6 +22,7 @@ public final class PlayerSnapshot {
     public final float[] health;
 
     public final boolean[] elyMacer;
+    public final boolean[] elyMacerDiving;
     public int count;
 
     public PlayerSnapshot(int capacity) {
@@ -42,6 +43,7 @@ public final class PlayerSnapshot {
         charge = new float[capacity];
         health = new float[capacity];
         elyMacer = new boolean[capacity];
+        elyMacerDiving = new boolean[capacity];
     }
 
     public void clear() {
@@ -71,6 +73,7 @@ public final class PlayerSnapshot {
         this.charge[slot] = 0.0f;
         this.health[slot] = 20.0f;
         this.elyMacer[slot] = false;
+        this.elyMacerDiving[slot] = false;
         this.x[slot] = x;
         this.y[slot] = y;
         this.z[slot] = z;

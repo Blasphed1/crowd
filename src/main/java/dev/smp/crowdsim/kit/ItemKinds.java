@@ -24,6 +24,7 @@ public final class ItemKinds {
     public static final byte EMPTY_BUCKET = 16;
     public static final byte SPEAR = 17;
     public static final byte SWORD = 18;
+    public static final byte SHIELD = 19;
 
     private ItemKinds() { }
 
@@ -50,6 +51,7 @@ public final class ItemKinds {
                 .endsWith("_spear")) return SPEAR;
         if (stack.is(Items.WATER_BUCKET)) return BUCKET;
         if (stack.is(Items.BUCKET)) return EMPTY_BUCKET;
+        if (stack.is(Items.SHIELD)) return SHIELD;
         if (stack.getItem() instanceof BlockItem) return BLOCK;
         return OTHER;
     }

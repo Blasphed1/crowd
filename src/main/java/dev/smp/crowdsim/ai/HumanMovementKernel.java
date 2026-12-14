@@ -233,6 +233,25 @@ public final class HumanMovementKernel {
 
     public void setCreepers(int creepers) { this.creepers = Math.max(0, Math.min(Byte.MAX_VALUE, creepers)); }    private static final int CREEPER_GAP_TICKS = 80, CREEPER_PAUSE_TICKS = 40;
     private final java.util.Map<Integer, Long> lastCreeper = new java.util.HashMap<>();
+    private static final int MAX_CART_THREATS = 256;
+    private final int[] cartThreatWorld = new int[MAX_CART_THREATS];
+    private final int[] cartThreatIds = new int[MAX_CART_THREATS];
+    private final double[] cartThreatX = new double[MAX_CART_THREATS];
+    private final double[] cartThreatY = new double[MAX_CART_THREATS];
+    private final double[] cartThreatZ = new double[MAX_CART_THREATS];
+    private int cartThreatCount;
+
+    public void clearCartThreats() { cartThreatCount = 0; }
+
+    public void addCartThreat(int worldIndex, int entityId, double x, double y, double z) {
+        if (cartThreatCount >= MAX_CART_THREATS) return;
+        int idx = cartThreatCount++;
+        cartThreatWorld[idx] = worldIndex;
+        cartThreatIds[idx] = entityId;
+        cartThreatX[idx] = x;
+        cartThreatY[idx] = y;
+        cartThreatZ[idx] = z;
+    }
 
     public void setCarts(int carts) { this.carts = Math.max(0, Math.min(Byte.MAX_VALUE, carts)); }
     public void setPearls(int pearls) { this.pearls = Math.max(0, Math.min(Byte.MAX_VALUE, pearls)); }
@@ -917,7 +936,91 @@ public final class HumanMovementKernel {
             if (pearlSlot >= 0) desiredSlot = pearlSlot;
             draw = 0;
         }
+        boolean blockingMace = false;
+        double diverX = 0.0, diverY = 0.0, diverZ = 0.0;
+        if (pvpActor && in.hasShield[actor] != 0 && in.shieldDisabledTicks[actor] == 0 && players != null) {
+            int nearestDiver = -1;
+            double bestDiverDistSq = 26.0 * 26.0;
+            int limit = Math.min(playerCount, players.count);
+            for (int p = 0; p < limit; p++) {
+                if (!players.elyMacerDiving[p] || !players.fair(p, in.rank[actor])
+                        || players.worldIndex[p] != in.worldIndex[actor]) continue;
+                double ddx = players.x[p] - in.x[actor], ddz = players.z[p] - in.z[actor];
+                double dSq = ddx * ddx + ddz * ddz;
+                if (dSq < bestDiverDistSq) {
+                    bestDiverDistSq = dSq;
+                    nearestDiver = p;
+                }
+            }
+            if (nearestDiver < 0) {
+                out.maceReactTicks[actor] = 0;
+            } else {
+                int react = in.maceReactTicks[actor];
+                if (react == 0) {
+                    boolean willBlock = (nextRandom(out, actor) & 1) == 0;
+                    out.maceReactTicks[actor] = (byte) (willBlock ? 4 + Math.floorMod(in.entityId[actor], 3) : -1);
+                } else if (react > 1) {
+                    out.maceReactTicks[actor] = (byte) (react - 1);
+                } else if (react == 1) {
+                    out.maceReactTicks[actor] = 1;
+                    blockingMace = true;
+                    diverX = players.x[nearestDiver];
+                    diverY = players.y[nearestDiver];
+                    diverZ = players.z[nearestDiver];
+                }
+            }
+        } else {
+            out.maceReactTicks[actor] = 0;
+        }
+
+        boolean blockingCart = false;
+        double nearCartX = 0.0, nearCartY = 0.0, nearCartZ = 0.0;
+        if (pvpActor && in.hasShield[actor] != 0 && in.shieldDisabledTicks[actor] == 0 && cartThreatCount > 0) {
+            int nearestCart = -1;
+            double bestCartDistSq = 9.0 * 9.0;
+            for (int c = 0; c < cartThreatCount; c++) {
+                if (cartThreatWorld[c] != in.worldIndex[actor]) continue;
+                double cdx = cartThreatX[c] - in.x[actor], cdy = cartThreatY[c] - in.y[actor], cdz = cartThreatZ[c] - in.z[actor];
+                double dSq = cdx * cdx + cdy * cdy + cdz * cdz;
+                if (dSq < bestCartDistSq) {
+                    bestCartDistSq = dSq;
+                    nearestCart = c;
+                }
+            }
+            if (nearestCart < 0) {
+                out.cartReactTicks[actor] = 0;
+                out.cartThreatId[actor] = 0;
+            } else {
+                int cid = cartThreatIds[nearestCart];
+                if (in.cartThreatId[actor] != cid) {
+                    out.cartThreatId[actor] = cid;
+                    int mix = (in.entityId[actor] * 0x9E3779B9) ^ (cid * 0x85EBCA6B);
+                    mix ^= mix >>> 15;
+                    boolean willBlock = Math.floorMod(mix, 10) == 0;
+                    out.cartReactTicks[actor] = (byte) (willBlock ? 4 + Math.floorMod(in.entityId[actor], 3) : -1);
+                } else if (in.cartReactTicks[actor] > 1) {
+                    out.cartReactTicks[actor] = (byte) (in.cartReactTicks[actor] - 1);
+                } else if (in.cartReactTicks[actor] == 1) {
+                    out.cartReactTicks[actor] = 1;
+                    blockingCart = true;
+                    nearCartX = cartThreatX[nearestCart];
+                    nearCartY = cartThreatY[nearestCart];
+                    nearCartZ = cartThreatZ[nearestCart];
+                }
+            }
+        } else {
+            out.cartReactTicks[actor] = 0;
+            out.cartThreatId[actor] = 0;
+        }
+
         if (potting || buffing) {
+            blockingMace = false;
+            blockingCart = false;
+            draw = 0;
+        }
+        int shieldSlot = findItemKind(in, actor, ItemKinds.SHIELD);
+        if ((blockingMace || blockingCart) && shieldSlot >= 0) {
+            desiredSlot = shieldSlot;
             draw = 0;
         }
         if (carting || crystalling) desiredSlot = held;
@@ -925,7 +1028,8 @@ public final class HumanMovementKernel {
             desiredSlot = maceSlot;
             draw = 0;
         }
-        if (held != desiredSlot && (hasCombatTarget || healing || throwing || drawing) && !potting && !buffing) {
+        if (held != desiredSlot && (hasCombatTarget || healing || throwing || drawing || blockingMace || blockingCart)
+                && !potting && !buffing) {
             out.hotbarSlot[actor] = (byte) desiredSlot;
             out.dirtyEquipmentMask[actor] |= 1;
 
@@ -957,6 +1061,20 @@ public final class HumanMovementKernel {
         if (toCover) {
             out.itemUseState[actor] = 0;
             out.itemUseTicks[actor] = 0;
+        } else if (blockingCart) {
+            double aimX = nearCartX - in.x[actor];
+            double aimY = nearCartY + 0.3 - (in.y[actor] + 1.62);
+            double aimZ = nearCartZ - in.z[actor];
+            double flat = Math.hypot(aimX, aimZ);
+            if (flat > 1.0e-4) out.desiredYaw[actor] = (float) Math.toDegrees(Math.atan2(-aimX, aimZ));
+            out.desiredPitch[actor] = (float) -Math.toDegrees(Math.atan2(aimY, Math.max(1.0e-4, flat)));
+        } else if (blockingMace) {
+            double aimX = diverX - in.x[actor];
+            double aimY = diverY + 1.0 - (in.y[actor] + 1.62);
+            double aimZ = diverZ - in.z[actor];
+            double flat = Math.hypot(aimX, aimZ);
+            if (flat > 1.0e-4) out.desiredYaw[actor] = (float) Math.toDegrees(Math.atan2(-aimX, aimZ));
+            out.desiredPitch[actor] = (float) -Math.toDegrees(Math.atan2(aimY, Math.max(1.0e-4, flat)));
         } else if (potting || buffing) {
             out.itemUseState[actor] = 0;
             out.itemUseTicks[actor] = 0;
@@ -976,12 +1094,17 @@ public final class HumanMovementKernel {
         } else if (drawing) {
             out.itemUseState[actor] = 1;
             out.itemUseTicks[actor] = (byte) Math.min(100, (in.itemUseTicks[actor] & 0xff) + 1);
+        } else if (blockingMace || blockingCart) {
+            if (out.itemUseState[actor] != 2) out.itemUseTicks[actor] = 0;
+            else if ((out.itemUseTicks[actor] & 0xff) < 100) out.itemUseTicks[actor]++;
+            out.itemUseState[actor] = 2;
         } else if (hasCombatTarget) {
-            shieldingArrows = targetDrawingBow && apart > reach && in.hasShield[actor] != 0
+            boolean offhandShield = in.hasShield[actor] == 1;
+            shieldingArrows = offhandShield && targetDrawingBow && apart > reach
                     && in.shieldDisabledTicks[actor] == 0;
             byte use = (byte) (shieldingArrows
-                    || !pressing && FighterBrain.raisesShield(out, actor, apart, reach, tick)
-                    || sharpFighting && apart <= reach + 1.5 && watched(in, actor, players)
+                    || offhandShield && !pressing && FighterBrain.raisesShield(out, actor, apart, reach, tick)
+                    || offhandShield && sharpFighting && apart <= reach + 1.5 && watched(in, actor, players)
                     && FighterBrain.canBlock(out, actor) ? 2 : 0);
             if (out.itemUseState[actor] != use) out.itemUseTicks[actor] = 0;
             else if (use != 0 && (out.itemUseTicks[actor] & 0xff) < 100) out.itemUseTicks[actor]++;
@@ -1067,6 +1190,20 @@ public final class HumanMovementKernel {
             double aimX = out.cartX[actor] - in.x[actor];
             double aimY = out.cartY[actor] + 0.25 - (in.y[actor] + 1.62);
             double aimZ = out.cartZ[actor] - in.z[actor];
+            double flat = Math.hypot(aimX, aimZ);
+            if (flat > 1.0e-4) out.desiredYaw[actor] = (float) Math.toDegrees(Math.atan2(-aimX, aimZ));
+            out.desiredPitch[actor] = (float) -Math.toDegrees(Math.atan2(aimY, Math.max(1.0e-4, flat)));
+        } else if (blockingCart) {
+            double aimX = nearCartX - in.x[actor];
+            double aimY = nearCartY + 0.3 - (in.y[actor] + 1.62);
+            double aimZ = nearCartZ - in.z[actor];
+            double flat = Math.hypot(aimX, aimZ);
+            if (flat > 1.0e-4) out.desiredYaw[actor] = (float) Math.toDegrees(Math.atan2(-aimX, aimZ));
+            out.desiredPitch[actor] = (float) -Math.toDegrees(Math.atan2(aimY, Math.max(1.0e-4, flat)));
+        } else if (blockingMace) {
+            double aimX = diverX - in.x[actor];
+            double aimY = diverY + 1.0 - (in.y[actor] + 1.62);
+            double aimZ = diverZ - in.z[actor];
             double flat = Math.hypot(aimX, aimZ);
             if (flat > 1.0e-4) out.desiredYaw[actor] = (float) Math.toDegrees(Math.atan2(-aimX, aimZ));
             out.desiredPitch[actor] = (float) -Math.toDegrees(Math.atan2(aimY, Math.max(1.0e-4, flat)));

@@ -283,6 +283,8 @@ public final class CrowdState {
     public final byte[] respirationLevel;
     public final float[] pathGoalX, pathGoalY, pathGoalZ;
     public final byte[] pathTicks, stuckTicks;
+    public final byte[] maceReactTicks, cartReactTicks;
+    public final int[] cartThreatId;
 
     public CrowdState(int capacity) {
         if (capacity <= 0) {
@@ -534,6 +536,9 @@ public final class CrowdState {
         pathGoalZ = new float[paddedCapacity];
         pathTicks = new byte[paddedCapacity];
         stuckTicks = new byte[paddedCapacity];
+        maceReactTicks = new byte[paddedCapacity];
+        cartReactTicks = new byte[paddedCapacity];
+        cartThreatId = new int[paddedCapacity];
         Arrays.fill(attackerSlot, -1);
         Arrays.fill(airSupply, 300);
     }
@@ -783,6 +788,9 @@ public final class CrowdState {
         System.arraycopy(source.pathGoalZ, 0, pathGoalZ, 0, used);
         System.arraycopy(source.pathTicks, 0, pathTicks, 0, used);
         System.arraycopy(source.stuckTicks, 0, stuckTicks, 0, used);
+        System.arraycopy(source.maceReactTicks, 0, maceReactTicks, 0, used);
+        System.arraycopy(source.cartReactTicks, 0, cartReactTicks, 0, used);
+        System.arraycopy(source.cartThreatId, 0, cartThreatId, 0, used);
     }
 
     public static float wrapDegrees(float degrees) {
