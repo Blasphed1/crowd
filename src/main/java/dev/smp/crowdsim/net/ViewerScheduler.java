@@ -316,6 +316,7 @@ public final class ViewerScheduler {
     private static byte poseState(CrowdState actors, int slot) {
         int flags = actors.flags[slot];
         if ((flags & CrowdState.DEAD) != 0) return 2;
+        if ((flags & CrowdState.GLIDING) != 0) return 3;
         return (byte) ((flags & CrowdState.CROUCHING) != 0 ? 1 : 0);
     }
 

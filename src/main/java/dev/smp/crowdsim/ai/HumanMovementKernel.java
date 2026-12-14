@@ -37,8 +37,8 @@ public final class HumanMovementKernel {
     private static final double WIND_FROM = 3.5, WIND_TO = 9.0;
     private static final float WIND_LAUNCH = 0.95f, SMASH_FROM = 1.5f;
     private static final int WIND_RISE_TICKS = 5, WIND_LONGEST = 60, WIND_PAUSE_TICKS = 80;
-    private static final double ROCKET_FROM = 5.0, ROCKET_TO = 48.0, ROCKET_HEIGHT = 18.0;
-    private static final int ROCKET_CLIMB_TICKS = 22, ROCKET_LONGEST = 140, ROCKET_PAUSE_TICKS = 16;
+    private static final double ROCKET_FROM = 5.0, ROCKET_TO = 48.0, ROCKET_HEIGHT = 16.0;
+    private static final int ROCKET_CLIMB_TICKS = 18, ROCKET_LONGEST = 140, ROCKET_PAUSE_TICKS = 10;
     private static final int BUFF_THROW_TICKS = 6, BUFF_PAUSE_TICKS = 14;
     private static final double BUFF_WITHIN = 40.0;
     private static final double GUARD_LEASH = 18.0, GUARD_AT = 0.9;
@@ -93,7 +93,7 @@ public final class HumanMovementKernel {
     public static final int CART_TICKS = 24;    private static final int CART_PAUSE_TICKS = 100;
     private static final int CART_BOW_DRAW_AGE = 4;
     private static final int CART_PLACE_DONE_AGE = 13;
-    private static final double SWAP_MACE_AT = 5.5;
+    private static final double SWAP_MACE_AT = 3.8;
 
     private static final int SKIP_BACK_COOLDOWN = 5;
     private static final double WALK_SPEED = 4.317;
@@ -1834,7 +1834,7 @@ public final class HumanMovementKernel {
         out.stunSlamPending[actor] = 0;
         boolean wasGliding = (in.flags[actor] & CrowdState.GLIDING) != 0;
         boolean swapToMaceChest = stunPending || (hasTarget && !climbing
-                && (dist3d <= SWAP_MACE_AT || (!wasGliding && since > ROCKET_CLIMB_TICKS && dist3d <= 9.0)));
+                && (dist3d <= SWAP_MACE_AT || (!wasGliding && since > ROCKET_CLIMB_TICKS && dist3d <= 4.2)));
         if (swapToMaceChest) {
             out.flags[actor] &= ~CrowdState.GLIDING;
             if (mace >= 0 && (in.hotbarSlot[actor] & 0xff) != mace) {
@@ -1855,19 +1855,38 @@ public final class HumanMovementKernel {
         if (stunPending && hasTarget) {
             double aimDy = foundTargetY - in.y[actor];
             vy = Math.max(-0.45, Math.min(-0.08, aimDy * 0.45));
-            speed = Math.min(1.2, flat * 0.7);
+            speed = Math.min(0.95, flat * 0.6);
         } else if (climbing) {
-            vy = Math.min(1.50, Math.max(0.95, in.vy[actor] + 0.35));
-            speed = Math.min(0.95, flat * 0.35);
+            double ramp = Math.min(1.32, 0.70 + since * 0.14);
+            double desiredHoriz = Math.min(0.65, flat * 0.25);
+            double desiredVy = Math.min(1.18, Math.sqrt(Math.max(0.1, ramp * ramp - desiredHoriz * desiredHoriz)));
+            double prevSpeed = Math.hypot(in.vx[actor] / 20.0, in.vz[actor] / 20.0);
+            speed = prevSpeed + (desiredHoriz - prevSpeed) * 0.45;
+            vy = in.vy[actor] + (desiredVy - in.vy[actor]) * 0.45;
+            double mag = Math.hypot(speed, vy);
+            if (mag > 1.32) {
+                double s = 1.32 / mag;
+                speed *= s;
+                vy *= s;
+            }
         } else if (hasTarget && since < ROCKET_LONGEST) {
             double aimDy = (foundTargetY + 0.4) - in.y[actor];
             double totalDist = Math.max(0.1, Math.hypot(flat, aimDy));
-            double rocketSpeed = swapToMaceChest ? Math.min(1.65, Math.max(0.9, totalDist * 0.85)) : 1.75;
-            double targetVy = (aimDy / totalDist) * rocketSpeed;
-            if (in.y[actor] > foundTargetY + 1.0 && targetVy > -0.45) targetVy = -0.45;
-            double blend = in.vy[actor] > 0.0 ? 0.65 : 0.45;
-            vy = Math.max(-1.6, Math.min(1.5, in.vy[actor] + (targetVy - in.vy[actor]) * blend));
-            speed = Math.min(1.75, (flat / totalDist) * rocketSpeed);
+            int diveAge = Math.max(0, since - ROCKET_CLIMB_TICKS);
+            double cruiseMax = diveAge <= 20 ? 1.42 : 1.15;
+            double targetSpeed = swapToMaceChest ? Math.min(1.30, Math.max(0.75, totalDist * 0.75)) : cruiseMax;
+            double targetVy = (aimDy / totalDist) * targetSpeed;
+            if (in.y[actor] > foundTargetY + 1.0 && targetVy > -0.35) targetVy = -0.35;
+            double targetHoriz = (flat / totalDist) * targetSpeed;
+            double prevHoriz = Math.hypot(in.vx[actor] / 20.0, in.vz[actor] / 20.0);
+            vy = in.vy[actor] + (targetVy - in.vy[actor]) * 0.28;
+            speed = prevHoriz + (targetHoriz - prevHoriz) * 0.28;
+            double mag = Math.hypot(speed, vy);
+            if (mag > cruiseMax) {
+                double s = cruiseMax / mag;
+                speed *= s;
+                vy *= s;
+            }
         } else {
             vy = Math.max(-0.55, in.vy[actor] - 0.12);
             speed = Math.min(0.85, flat);
@@ -2708,7 +2727,7 @@ public final class HumanMovementKernel {
                     if (wb > 0) {
                         next.damageEvents[attacker] |= NpcDamage.EVENT_WIND;
                         next.windLaunch[attacker] = next.y[attacker] + 1.0;
-                        double pushY = wb == 1 ? 0.95 : wb == 2 ? 1.30 : 1.65;
+                        double pushY = wb == 1 ? 0.85 : wb == 2 ? 1.05 : 1.25;
                         dev.smp.crowdsim.combat.KnockbackRules.push(next, attacker, 0.0, pushY, 0.0);
                     }
                 }

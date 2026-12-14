@@ -2143,7 +2143,7 @@ public final class NpcRuntime {
     }
 
     private void wings(CrowdState state, int slot, boolean out) {
-        if (gliding.get(slot) == out && (!out || tick % 10 != 0)) return;
+        if (gliding.get(slot) == out && (!out || tick % 5 != 0)) return;
         gliding.set(slot, out);
         var chest = out ? org.bukkit.craftbukkit.inventory.CraftItemStack.asNMSCopy(
                 new org.bukkit.inventory.ItemStack(org.bukkit.Material.ELYTRA))
@@ -3157,17 +3157,17 @@ public final class NpcRuntime {
             boolean burning = a.fireTicks[slot] > 0;
             boolean sprinting = (a.flags[slot] & CrowdState.SPRINTING) != 0;
             boolean invisible = a.invisible[slot] != 0;
-            if (burning || crouching || sprinting || invisible) {
-                send(viewer, packets.sharedFlags(id, burning, crouching, sprinting, invisible));
-            }
-            if (gliding.get(slot)) {
-                send(viewer, packets.chest(id, org.bukkit.craftbukkit.inventory.CraftItemStack.asNMSCopy(
-                        new org.bukkit.inventory.ItemStack(org.bukkit.Material.ELYTRA))));
-                send(viewer, packets.gliding(id, true, invisible));
-            }
+            boolean isGliding = gliding.get(slot) || (a.flags[slot] & CrowdState.GLIDING) != 0;
             if (!fallen || !dropsKit(a, slot)) {
                 send(viewer, actorLoadoutPackets[slot].initialEquipment());
                 if (offhandLook(a, slot) != 0) send(viewer, offhandPacket(a, slot));
+            }
+            if (isGliding) {
+                send(viewer, packets.chest(id, org.bukkit.craftbukkit.inventory.CraftItemStack.asNMSCopy(
+                        new org.bukkit.inventory.ItemStack(org.bukkit.Material.ELYTRA))));
+                send(viewer, packets.gliding(id, true, invisible));
+            } else if (burning || crouching || sprinting || invisible) {
+                send(viewer, packets.sharedFlags(id, burning, crouching, sprinting, invisible));
             }
             sentX[viewerIndex][slot] = a.x[slot]; sentY[viewerIndex][slot] = a.y[slot]; sentZ[viewerIndex][slot] = a.z[slot];
             lastExactTick[viewerIndex][slot] = tick;
@@ -3226,6 +3226,8 @@ public final class NpcRuntime {
             if (slot < 0 || slot >= capacity) continue;
             int flags = arena.current().flags[slot];
             if ((flags & CrowdState.DEAD) != 0) send(viewer, packets.deathPose(id));
+            else if ((flags & CrowdState.GLIDING) != 0)
+                send(viewer, packets.gliding(id, true, arena.current().invisible[slot] != 0));
             else send(viewer, packets.pose(id, (flags & CrowdState.CROUCHING) != 0));
         }
         for (int i = 0; i < state.equipmentUpdateCount; i++) {
@@ -3435,7 +3437,7 @@ public final class NpcRuntime {
                         if (wb > 0) {
                             state.damageEvents[i] |= NpcDamage.EVENT_WIND;
                             state.windLaunch[i] = state.y[i] + 1.0;
-                            double pushY = wb == 1 ? 0.95 : wb == 2 ? 1.30 : 1.65;
+                            double pushY = wb == 1 ? 0.85 : wb == 2 ? 1.05 : 1.25;
                             KnockbackRules.push(state, i, 0.0, pushY, 0.0);
                             double windMult = wb == 1 ? 1.2 : wb == 2 ? 1.75 : 2.2;
                             double targetBoost = Math.min(1.4, 0.45 * windMult);
