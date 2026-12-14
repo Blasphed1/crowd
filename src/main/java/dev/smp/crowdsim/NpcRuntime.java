@@ -443,6 +443,12 @@ public final class NpcRuntime {
             org.bukkit.World world = terrain.worldAt(state.worldIndex[slot]);
             if (world != null) world.playSound(new org.bukkit.Location(world, state.x[slot], state.y[slot], state.z[slot]),
                     org.bukkit.Sound.ENTITY_FIREWORK_ROCKET_LAUNCH, 1.5f, 1.0f);
+            int fwId = 1_400_000_000 + (pearlIds++ & 0xffff);
+            Packet<?>[] fwPackets = packets.firework(fwId, id, state.x[slot], state.y[slot] + 0.8, state.z[slot]);
+            forViewersOf(state, slot, viewer -> {
+                for (Packet<?> p : fwPackets) send(viewer, p);
+            });
+            pearlsInFlight.add(new long[] {fwId, tick + 20});
         }
         for (int v = 0; v < MAX_VIEWERS; v++) {
             Player viewer = viewers[v];

@@ -34,6 +34,8 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Avatar;
 import net.minecraft.world.entity.Pose;
 import net.minecraft.world.entity.projectile.throwableitemprojectile.ThrowableItemProjectile;
+import net.minecraft.world.entity.projectile.FireworkRocketEntity;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.phys.Vec3;
 import sun.misc.Unsafe;
 
@@ -220,6 +222,18 @@ public final class NmsPacketFactory {
     public Packet<?> arrow(int id, double x, double y, double z, net.minecraft.world.phys.Vec3 velocity) {
         return new ClientboundAddEntityPacket(id, java.util.UUID.randomUUID(), x, y, z, 0.0f, 0.0f,
                 EntityTypes.ARROW, 0, velocity, 0.0);
+    }
+
+    public Packet<?>[] firework(int id, int attachEntityId, double x, double y, double z) {
+        ClientboundAddEntityPacket add = new ClientboundAddEntityPacket(id, java.util.UUID.randomUUID(), x, y, z,
+                0.0f, 0.0f, EntityTypes.FIREWORK_ROCKET, 0, Vec3.ZERO, 0.0);
+        ClientboundSetEntityDataPacket data = new ClientboundSetEntityDataPacket(id, List.of(
+                SynchedEntityData.DataValue.create(FireworkRocketEntity.DATA_ID_FIREWORKS_ITEM,
+                        new net.minecraft.world.item.ItemStack(Items.FIREWORK_ROCKET)),
+                SynchedEntityData.DataValue.create(FireworkRocketEntity.DATA_ATTACHED_TO_TARGET,
+                        java.util.OptionalInt.of(attachEntityId)),
+                SynchedEntityData.DataValue.create(FireworkRocketEntity.DATA_SHOT_AT_ANGLE, false)));
+        return new Packet<?>[] {add, data};
     }
 
     public Packet<?> bowShot(double x, double y, double z, long seed) {
