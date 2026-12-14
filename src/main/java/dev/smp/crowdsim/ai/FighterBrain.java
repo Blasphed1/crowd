@@ -34,13 +34,14 @@ public final class FighterBrain {
                 && state.attackCooldown[actor] > SHIELD_RELEASE_TICKS;
     }
 
-    public static boolean raisesShield(CrowdState state, int actor, double distance, double reach, long tick) {        if (state.hasShield[actor] == 0 || state.shieldDisabledTicks[actor] > 0
+    public static boolean raisesShield(CrowdState state, int actor, double distance, double reach, long tick) {
+        if (state.hasShield[actor] == 0 || state.shieldDisabledTicks[actor] > 0
                 || state.attackCooldown[actor] <= SHIELD_RELEASE_TICKS || distance > reach + 0.5) return false;
-        long window = (tick + state.entityId[actor] * 7L) / 24L;
+        long window = (tick + state.entityId[actor] * 7L) / 6L;
         long roll = (window * 0x9E3779B97F4A7C15L + state.entityId[actor] * 0xC2B2AE3D27D4EB4FL) >>> 56;
-        int eagerness = (state.habits[actor] & Habits.TURTLE) != 0 ? 120 : 0;
-        return roll < 48 + eagerness
-                + GenomeTraits.trait(state.combatSkillGenome[actor], GenomeTraits.SHIELD_BAIT) / 4;
+        int eagerness = (state.habits[actor] & Habits.TURTLE) != 0 ? 72 : 0;
+        return roll < 36 + eagerness
+                + GenomeTraits.trait(state.combatSkillGenome[actor], GenomeTraits.SHIELD_BAIT) / 5;
     }
 
     public static boolean facing(float yaw, float targetYaw) {        return Math.abs(CrowdState.wrapDegrees(targetYaw - yaw)) <= FACING_DEGREES;

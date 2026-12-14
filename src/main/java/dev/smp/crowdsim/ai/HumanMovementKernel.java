@@ -964,15 +964,19 @@ public final class HumanMovementKernel {
         if (pvpActor && bowSlot < 0) bowSlot = findItemKind(in, actor, ItemKinds.CROSSBOW);
         int desiredSlot = held;
         int draw = 0;
+        boolean targetIsBlocking = false;
+        boolean flankingShield = false;
         if (hasCombatTarget) {
             boolean targetBlocking = foundTargetPlayerId >= 0
                     ? players != null && players.isBlocking(foundTargetPlayerId)
                     : in.itemUseState[foundTargetSlot] == 2 && in.shieldDisabledTicks[foundTargetSlot] == 0;
+            targetIsBlocking = targetBlocking;
             int axeSlot = findItemKind(in, actor, ItemKinds.AXE);
             int swapSlot = CombatGenomeRules.axeSwapSlot(out, actor, targetBlocking, axeSlot);
             if (targetBlocking && out.shieldObservedTicks[actor] == 1) {
                 out.shieldHabit[actor] = (byte) Math.min(6, in.shieldHabit[actor] + 1);
             }
+            flankingShield = targetBlocking && swapSlot < 0;
             desiredSlot = swapSlot >= 0 ? axeSlot : spearing ? spearSlot : FighterBrain.meleeSlot(in, actor);
 
             if (swapSlot < 0 && held == axeSlot && in.quickDraw[actor] > 0) {
@@ -1176,10 +1180,8 @@ public final class HumanMovementKernel {
             boolean offhandShield = in.hasShield[actor] == 1;
             shieldingArrows = offhandShield && targetDrawingBow && apart > reach
                     && in.shieldDisabledTicks[actor] == 0;
-            byte use = (byte) (shieldingArrows
-                    || offhandShield && !pressing && FighterBrain.raisesShield(out, actor, apart, reach, tick)
-                    || offhandShield && sharpFighting && apart <= reach + 1.5 && watched(in, actor, players)
-                    && FighterBrain.canBlock(out, actor) ? 2 : 0);
+            boolean tapWindow = offhandShield && !pressing && FighterBrain.raisesShield(out, actor, apart, reach, tick);
+            byte use = (byte) (shieldingArrows || (tapWindow && FighterBrain.canBlock(out, actor)) ? 2 : 0);
             if (out.itemUseState[actor] != use) out.itemUseTicks[actor] = 0;
             else if (use != 0 && (out.itemUseTicks[actor] & 0xff) < 100) out.itemUseTicks[actor]++;
             out.itemUseState[actor] = use;
@@ -1346,14 +1348,26 @@ public final class HumanMovementKernel {
 
                 double ringJitter = (((in.entityId[actor] * 0x9E3779B9 + (int) (tick / 35L) * 0x85EBCA6B) >>> 24) / 255.0 - 0.5) * 0.45;
                 double closeTo = Math.max(0.9, (pressing || targetBusy ? Math.min(1.6, reach - 0.9) : reach - 0.5) + ringJitter);
+                boolean justLandedHit = in.attackCooldown[actor] >= Math.max(2, out.attackCooldownPeriod[actor] - 1);
+                boolean sTapWindow = justLandedHit && distance <= reach + 0.65 && !flankingShield
+                        && (in.speedTicks[actor] > 0 || (in.swings[actor] & 1) == 0);
+                boolean spacingJab = !pressing && !targetIsBlocking && out.attackCooldown[actor] > 2
+                        && distance <= reach + 0.35 && distance >= 1.1;
                 if (shieldingArrows && !noSlowdown) {
                     speed = 2.2;
+                    out.flags[actor] &= ~CrowdState.SPRINTING;
+                } else if (sTapWindow) {
+                    // Brief S-Tap / W-Tap sprint reset immediately after a hit for fresh bonus KB.
+                    speed = in.speedTicks[actor] > 0 ? -WALK_SPEED * 0.55 : WALK_SPEED * 0.25;
+                    out.flags[actor] &= ~CrowdState.SPRINTING;
+                } else if (spacingJab && SkillTier.knows(in, actor, SkillTier.Discipline.SWORD, SkillTier.LT4)) {
+                    // Spacing Jab / S-Hold: slip slightly back while recharging weapon cooldown.
+                    speed = -WALK_SPEED * 0.65;
                     out.flags[actor] &= ~CrowdState.SPRINTING;
                 } else if (distance > (pressing || targetBusy ? reach : reach + 0.5)) {
                     speed = SPRINT_SPEED;
                     out.flags[actor] |= CrowdState.SPRINTING;
                 } else if (distance > closeTo) {
-
                     speed = (in.flags[actor] & CrowdState.SPRINTING) != 0 ? SPRINT_SPEED : WALK_SPEED;
                 } else {
                     speed = distance < 1.6 + ringJitter * 0.5 ? -1.5 : 0.0;
@@ -1445,8 +1459,14 @@ public final class HumanMovementKernel {
                     out.strafeSide[actor] = strafeSide;
                     double strafeJitter = ((nextRandom(out, actor) & 0xff) / 255.0 - 0.5) * 0.35;
                     double strafePower = Math.max(0.45, 0.7 + GenomeTraits.trait(personality, GenomeTraits.STRAFE_BIAS) * (1.0 / 255.0) + strafeJitter);
+                    if (flankingShield) strafePower = Math.max(strafePower, 2.4);
                     moveX += lateralX * strafeSide * strafePower;
                     moveZ += lateralZ * strafeSide * strafePower;
+                } else if (flankingShield && distance < reach + 2.2) {
+                    byte flankSide = out.strafeSide[actor] != 0 ? out.strafeSide[actor]
+                            : (byte) ((in.entityId[actor] & 1) == 0 ? -1 : 1);
+                    moveX += lateralX * flankSide * 2.6;
+                    moveZ += lateralZ * flankSide * 2.6;
                 } else if (distance < FLANK_FROM && !pressing
                         && GenomeTraits.trait(personality, GenomeTraits.SQUAD_DISCIPLINE) >= 128) {
 
@@ -1791,8 +1811,11 @@ public final class HumanMovementKernel {
             out.flags[actor] &= ~CrowdState.SPRINTING;
         }
         int swingStyle = hasCombatTarget ? Math.floorMod((in.entityId[actor] * 31L) ^ ((in.swings[actor] & 0xffL) * 17L) ^ personality, 3) : -1;
-        boolean critPlanned = swingStyle == 1 && !healing && !potting && !carting && !knocked;
-        boolean sprintPlanned = swingStyle == 2 && !healing && !potting && !carting && !knocked;
+        boolean critChainWindow = hasCombatTarget && !targetIsBlocking
+                && ((foundTargetSlot >= 0 && (in.flags[foundTargetSlot] & CrowdState.IN_COBWEB) != 0)
+                || Math.floorMod((in.entityId[actor] * 13L) ^ (in.swings[actor] & 0xffL), 2) == 0);
+        boolean critPlanned = (swingStyle == 1 || critChainWindow) && !healing && !potting && !carting && !knocked;
+        boolean sprintPlanned = swingStyle == 2 && !critPlanned && !healing && !potting && !carting && !knocked;
 
         // Clear sprinting while descending so falling combat strikes register as true vanilla crits.
         if (hasCombatTarget && !grounded && out.vy[actor] < 0.0f && out.fallDistance[actor] > 0.0f && !healing) {
@@ -1805,7 +1828,8 @@ public final class HumanMovementKernel {
             out.flags[actor] &= ~CrowdState.SPRINTING;
         }
 
-        if (critPlanned && grounded && out.attackCooldown[actor] <= CRIT_JUMP_LEAD
+        if (critPlanned && grounded && (out.flags[actor] & CrowdState.CROUCHING) == 0
+                && out.attackCooldown[actor] <= CRIT_JUMP_LEAD
                 && distance <= meleeReach + 0.6 && out.itemUseState[actor] == 0) {
             out.flags[actor] |= CrowdState.JUMP_REQUESTED;
             out.flags[actor] &= ~CrowdState.SPRINTING;

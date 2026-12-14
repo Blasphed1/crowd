@@ -10,14 +10,28 @@ public final class CombatGenomeRules {
     }
 
     public static int axeSwapSlot(CrowdState state, int actor, boolean opponentBlocking, int axeSlot) {
-
         if (state.shieldObservedTicks[actor] < 0) {
+            if (state.shieldObservedTicks[actor] < -1000) {
+                if (!opponentBlocking) state.shieldObservedTicks[actor] = 0;
+                return -1;
+            }
             state.shieldObservedTicks[actor]++;
             return -1;
         }
         if (!opponentBlocking || axeSlot < 0 || axeSlot >= CrowdState.HOTBAR_SIZE) {
             state.shieldObservedTicks[actor] = 0;
             return -1;
+        }
+        if (state.shieldObservedTicks[actor] == 0) {
+            long h = (state.entityId[actor] * 0x9E3779B97F4A7C15L)
+                    ^ ((state.swings[actor] & 0xffL) * 0xBF58476D1CE4E5B9L)
+                    ^ ((state.shieldHabit[actor] & 0xffL) * 131L);
+            h ^= (h >>> 30);
+            // 40% of observed shields trigger an axe shield-stun swap; the remaining 60% flank/pressure.
+            if (Math.floorMod(h, 10) >= 4) {
+                state.shieldObservedTicks[actor] = -2000;
+                return -1;
+            }
         }
         if (state.shieldObservedTicks[actor] < Integer.MAX_VALUE) state.shieldObservedTicks[actor]++;
         int skill = GenomeTraits.trait(state.combatSkillGenome[actor], GenomeTraits.AXE_SWAP);

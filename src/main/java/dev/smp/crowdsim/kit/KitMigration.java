@@ -9,7 +9,7 @@ import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.file.YamlConfiguration;
 
 public final class KitMigration {
-    public static final int VERSION = 14, PROFILES = 5;    private static final Set<String> TAKEN_OUT = Set.of("end_crystal", "respawn_anchor", "glowstone", "crossbow");
+    public static final int VERSION = 15, PROFILES = 5;    private static final Set<String> TAKEN_OUT = Set.of("end_crystal", "respawn_anchor", "glowstone", "crossbow");
 
     private static final Map<String, String> WEAKER_TIERS = Map.of(
             "null_soldier", "ht4:20, lt3:30, ht3:30, lt2:15, ht2:4, lt1:1",
@@ -35,6 +35,7 @@ public final class KitMigration {
             if (was < 12) normalizeNullKits(kits);
             if (was < 13) stripNullHealingPots(kits);
             if (was < 14) ensureUhcWaterBuckets(kits);
+            if (was < 15) upgradeAllMacesDensity5(kits);
             giveBuffs(kits);
             return true;
         }
@@ -69,8 +70,43 @@ public final class KitMigration {
         normalizeNullKits(kits);
         stripNullHealingPots(kits);
         ensureUhcWaterBuckets(kits);
+        upgradeAllMacesDensity5(kits);
         giveBuffs(kits);
         return true;
+    }
+
+    private static void upgradeAllMacesDensity5(YamlConfiguration kits) {
+        ConfigurationSection all = kits.getConfigurationSection("kits");
+        if (all == null) return;
+        for (String kit : all.getKeys(false)) {
+            for (String list : new String[] {"hotbar", "inventory"}) {
+                List<?> items = kits.getList("kits." + kit + "." + list);
+                if (items == null) continue;
+                List<Object> updated = new ArrayList<>(items);
+                boolean changed = false;
+                for (int i = 0; i < updated.size(); i++) {
+                    Object item = updated.get(i);
+                    String mat = item instanceof Map<?, ?> map ? String.valueOf(map.get("material"))
+                            : item instanceof ConfigurationSection s ? s.getString("material", "") : String.valueOf(item);
+                    if ("mace".equals(mat)) {
+                        Map<String, Object> enchants = new java.util.LinkedHashMap<>();
+                        if (item instanceof Map<?, ?> m && m.get("enchants") instanceof Map<?, ?> em) {
+                            for (var e : em.entrySet()) enchants.put(String.valueOf(e.getKey()), e.getValue());
+                        } else if (item instanceof ConfigurationSection s && s.isConfigurationSection("enchants")) {
+                            var sec = s.getConfigurationSection("enchants");
+                            for (String k : sec.getKeys(false)) enchants.put(k, sec.get(k));
+                        }
+                        enchants.put("density", 5);
+                        Map<String, Object> maceMap = new java.util.LinkedHashMap<>();
+                        maceMap.put("material", "mace");
+                        maceMap.put("enchants", enchants);
+                        updated.set(i, maceMap);
+                        changed = true;
+                    }
+                }
+                if (changed) kits.set("kits." + kit + "." + list, updated);
+            }
+        }
     }
 
     private static void ensureUhcWaterBuckets(YamlConfiguration kits) {
