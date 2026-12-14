@@ -509,3 +509,41 @@ kits:
       - {material: splash_potion, potion: strong_swiftness}
       - {material: splash_potion, potion: strong_swiftness}
       - {material: splash_potion, potion: fire_resistance}
+  # Main HT Cart: pre-loaded quick-charge crossbow + rapid rail/tnt minecart combos, 1 totem, invis until pop.
+  wraith_cart:
+    weight: 0
+    armor:
+      helmet: {material: netherite_helmet, enchants: {protection: 4, unbreaking: 3}, trim: {material: emerald, pattern: rib}}
+      chestplate: {material: netherite_chestplate, enchants: {protection: 4, unbreaking: 3}, trim: {material: emerald, pattern: rib}}
+      leggings: {material: netherite_leggings, enchants: {protection: 4, unbreaking: 3}, trim: {material: emerald, pattern: rib}}
+      boots: {material: netherite_boots, enchants: {protection: 4, unbreaking: 3, feather_falling: 4}, trim: {material: emerald, pattern: rib}}
+    offhand: totem_of_undying
+    hotbar:
+      - {material: netherite_sword, enchants: {sharpness: 5}}
+      - {material: netherite_axe, enchants: {sharpness: 5}}
+      - {material: crossbow, enchants: {quick_charge: 3, piercing: 4, unbreaking: 3}}
+      - {material: rail, amount: 32}
+      - tnt_minecart
+      - flint_and_steel
+      - {material: golden_apple, amount: 64}
+      - {material: ender_pearl, amount: 16}
+      - water_bucket
+    inventory:
+      - {material: arrow, amount: 64}
+      - {material: cobblestone, amount: 64}
+      - tnt_minecart
+      - tnt_minecart
+      - tnt_minecart
+      - tnt_minecart
+      - tnt_minecart
+      - tnt_minecart
+      - tnt_minecart
+      - tnt_minecart
+      - tnt_minecart
+      - tnt_minecart
+      - tnt_minecart
+      - {material: splash_potion, potion: strong_strength}
+      - {material: splash_potion, potion: strong_strength}
+      - {material: splash_potion, potion: strong_swiftness}
+      - {material: splash_potion, potion: strong_swiftness}
+      - {material: splash_potion, potion: fire_resistance}

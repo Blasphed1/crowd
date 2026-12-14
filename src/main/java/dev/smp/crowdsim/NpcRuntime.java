@@ -183,6 +183,7 @@ public final class NpcRuntime {
     private boolean permanentBlocks = true;
 
     private static volatile boolean hunterOfFliers = true;
+    private int wraithSpawnParity;
 
     private int maceBreach = 4;
 
@@ -190,7 +191,7 @@ public final class NpcRuntime {
         public int slot, actorId, worldIndex;
         public double x, y, z;
         public long start, railTick;
-        public boolean bowMode, arrowShot, railPlaced, cartSpawned;
+        public boolean bowMode, crossbowMode, arrowShot, railPlaced, cartSpawned;
         public org.bukkit.entity.minecart.ExplosiveMinecart realCart;
     }
 
@@ -994,7 +995,9 @@ public final class NpcRuntime {
         int x = (int) Math.floor(state.cartX[slot]), y = (int) Math.floor(state.cartY[slot]),
                 z = (int) Math.floor(state.cartZ[slot]);
         net.minecraft.world.item.ItemStack bow = bowItemFor(slot);
-        boolean bowMode = state.flameBow[slot] != 0 || (!bow.isEmpty() && shooter(slot) == org.bukkit.Material.BOW);
+        org.bukkit.Material shooterMat = shooter(slot);
+        boolean bowMode = state.flameBow[slot] != 0 || (!bow.isEmpty() && shooterMat == org.bukkit.Material.BOW);
+        boolean crossbowMode = !bowMode && shooterMat == org.bukkit.Material.CROSSBOW && state.wraithMode[slot] == CrowdState.WRAITH_CART;
         Cart cart = new Cart();
         cart.slot = slot;
         cart.actorId = state.entityId[slot];
@@ -1004,6 +1007,7 @@ public final class NpcRuntime {
         cart.z = z + 0.5;
         cart.start = tick;
         cart.bowMode = bowMode;
+        cart.crossbowMode = crossbowMode;
         if (!bowMode) {
             if (!placeCartRail(state, cart, world)) return;
         } else {
@@ -1044,7 +1048,8 @@ public final class NpcRuntime {
             sz = state.z[cart.slot];
         }
         if (!world.isChunkLoaded((int) Math.floor(sx) >> 4, (int) Math.floor(sz) >> 4)) return;
-        int flightTicks = hasClearRay(world, sx, sy + 0.5, sz, cart.x, cart.y + 2.8, cart.z) ? 14 : 10;
+        int flightTicks = cart.crossbowMode ? 2
+                : (hasClearRay(world, sx, sy + 0.5, sz, cart.x, cart.y + 2.8, cart.z) ? 14 : 10);
         double dragSum = 0.0, gravDrop = 0.0, gVel = 0.0, d = 1.0;
         for (int k = 0; k < flightTicks; k++) {
             dragSum += d;
@@ -1052,15 +1057,16 @@ public final class NpcRuntime {
             d *= 0.99;
             gVel = gVel * 0.99 - 0.05;
         }
+        double targetAimY = cart.crossbowMode ? cart.y + 0.35 : cart.y + 0.42;
         double vx = (cart.x - sx) / dragSum;
-        double vy = (cart.y + 0.42 - sy - gravDrop) / dragSum;
+        double vy = (targetAimY - sy - gravDrop) / dragSum;
         double vz = (cart.z - sz) / dragSum;
         org.bukkit.util.Vector velocity = new org.bukkit.util.Vector(vx, vy, vz);
         org.bukkit.entity.Arrow arrow = world.spawnArrow(new org.bukkit.Location(world, sx, sy, sz), velocity,
                 (float) Math.max(0.1, velocity.length()), 0.0f);
         ((org.bukkit.craftbukkit.entity.CraftEntity) arrow).getHandle().setDeltaMovement(vx, vy, vz);
         net.minecraft.world.item.ItemStack bowNms = bowItemFor(cart.slot);
-        boolean fire = state.flameBow[cart.slot] != 0;
+        boolean fire = state.flameBow[cart.slot] != 0 || cart.crossbowMode;
         if (bowNms != null && !bowNms.isEmpty()) {
             org.bukkit.inventory.ItemStack bukkitBow = org.bukkit.craftbukkit.inventory.CraftItemStack.asBukkitCopy(bowNms);
             arrow.setWeapon(bukkitBow);
@@ -1129,6 +1135,32 @@ public final class NpcRuntime {
                         it.remove();
                         restoreHand(state, cart.slot);
                     }
+                }
+            } else if (cart.crossbowMode) {
+                if (age >= 1 && cart.railPlaced && !cart.cartSpawned) {
+                    spawnCartMinecart(state, cart, world);
+                } else if (age == 2 && cart.cartSpawned && cart.realCart != null && cart.realCart.isValid() && !cart.arrowShot) {
+                    world.playSound(cart.realCart.getLocation(), org.bukkit.Sound.ITEM_FLINTANDSTEEL_USE, 0.9f, 1.15f);
+                    world.spawnParticle(org.bukkit.Particle.FLAME, cart.x, cart.y + 0.45, cart.z, 8, 0.15, 0.1, 0.15, 0.01);
+                    cart.realCart.ignite();
+                    net.minecraft.world.item.ItemStack xbow = bowItemFor(cart.slot);
+                    showInHand(state, cart.slot, !xbow.isEmpty() ? xbow
+                            : org.bukkit.craftbukkit.inventory.CraftItemStack.asNMSCopy(new org.bukkit.inventory.ItemStack(org.bukkit.Material.CROSSBOW)));
+                    shootCartArrow(state, cart, world);
+                    state.crossbow[cart.slot] = CrowdState.CROSSBOW_EMPTY;
+                } else if (cart.cartSpawned) {
+                    if (cart.realCart == null || cart.realCart.isDead() || !cart.realCart.isValid()) {
+                        it.remove();
+                        restoreHand(state, cart.slot);
+                    } else if (age >= 4) {
+                        cart.realCart.explode();
+                        it.remove();
+                        restoreHand(state, cart.slot);
+                    }
+                } else if (age >= 8) {
+                    pullRail(world, cart);
+                    it.remove();
+                    restoreHand(state, cart.slot);
                 }
             } else {
                 if (age == 4 && cart.railPlaced && !cart.cartSpawned) {
@@ -1946,6 +1978,8 @@ public final class NpcRuntime {
             identify(state, slot);
             if ("null_soldier".equals(kit.name()) || (isNull(slot) && explicitKit == null && nullSoldiers)) {
                 kit = pickNullArchetype(state.randomState[slot]);
+            } else if ("wraith".equals(kit.name())) {
+                kit = pickWraithArchetype();
             }
             actorKits[slot] = kit;
             actorLoadoutPackets[slot] = new ActorLoadoutPackets(state.entityId[slot], kit, packets, glint);
@@ -1988,7 +2022,7 @@ public final class NpcRuntime {
             if (kit == null || complete.contains("kits." + kit) || !bundled.contains("kits." + kit)) continue;
             complete.set("kits." + kit, bundled.getConfigurationSection("kits." + kit));
         }
-        for (String nullKit : new String[] {"null_mace", "null_soldier", "null_shield"}) {
+        for (String nullKit : new String[] {"null_mace", "null_soldier", "null_shield", "wraith_cart"}) {
             if (!complete.contains("kits." + nullKit) && bundled.contains("kits." + nullKit)) {
                 complete.set("kits." + nullKit, bundled.getConfigurationSection("kits." + nullKit));
             }
@@ -2500,6 +2534,11 @@ public final class NpcRuntime {
         return loadouts.require(name);
     }
 
+    private LoadoutRegistry.Kit pickWraithArchetype() {
+        String name = (wraithSpawnParity++ & 1) == 1 ? "wraith_cart" : "wraith";
+        return loadouts.require(name);
+    }
+
     private void recast(CrowdState state, int slot, Profiles.Profile profile, LoadoutRegistry.Kit kit) {
         names.release(slot);
         pendingProfile = profile;
@@ -2507,6 +2546,8 @@ public final class NpcRuntime {
         finally { pendingProfile = null; }
         if ("null_soldier".equals(kit.name())) {
             kit = pickNullArchetype(state.randomState[slot]);
+        } else if ("wraith".equals(kit.name())) {
+            kit = pickWraithArchetype();
         }
         actorKits[slot] = kit;
         actorLoadoutPackets[slot] = new ActorLoadoutPackets(state.entityId[slot], kit, packets, glint);
@@ -2840,7 +2881,12 @@ public final class NpcRuntime {
         state.buffsCarried[slot] = (byte) supplies.buffs();
         state.buffMask[slot] = (byte) supplies.buffMask();
         state.arrowsCarried[slot] = (byte) supplies.arrows();
-        state.crossbow[slot] = "crossbow".equals(supplies.shooter()) ? CrowdState.CROSSBOW_EMPTY : 0;
+        state.crossbowQuickCharge[slot] = (byte) Math.min(5, supplies.quickCharge());
+        boolean wraithCart = "wraith_cart".equals(kit.name());
+        boolean wraithMace = !wraithCart && ("wraith".equals(kit.name()) || (supplies.rockets() > 0 && hasMace(kit)));
+        state.wraithMode[slot] = wraithCart ? CrowdState.WRAITH_CART : wraithMace ? CrowdState.WRAITH_MACE : CrowdState.WRAITH_NONE;
+        state.crossbow[slot] = "crossbow".equals(supplies.shooter())
+                ? (wraithCart ? CrowdState.CROSSBOW_LOADED : CrowdState.CROSSBOW_EMPTY) : 0;
         state.blocksCarried[slot] = (byte) supplies.blocks();
         state.foodCarried[slot] = (byte) supplies.food();
         int base = slot * CrowdState.HOTBAR_SIZE;
@@ -2858,7 +2904,7 @@ public final class NpcRuntime {
 
         int reserve = Math.max(0, supplies.totems() - (kit.offhandKind() == ItemKinds.TOTEM ? 1 : 0));
         CombatGenomeRules.equipTotems(state, slot, kit.offhandKind() == ItemKinds.TOTEM, reserve);
-        boolean wraithInvis = "wraith".equals(kit.name()) || (supplies.rockets() > 0 && hasMace(kit));
+        boolean wraithInvis = wraithCart || wraithMace;
         state.innateInvis[slot] = (byte) (wraithInvis ? 1 : 0);
         state.invisible[slot] = (byte) (wraithInvis && state.totemCharges[slot] > 0 ? 1 : 0);
 
@@ -3137,6 +3183,7 @@ public final class NpcRuntime {
                         || player.isGliding();
                 Long poppedAt = playerPopTicks.get(id);
                 players.poppedRecently[before] = poppedAt != null && (tick - poppedAt) >= 2L && (tick - poppedAt) <= 64L;
+                samplePlayerCobwebExposure(player.getWorld(), ((CraftPlayer) player).getHandle(), players, before);
             }
         }
         kernel.clearCartThreats();
@@ -3571,12 +3618,62 @@ public final class NpcRuntime {
                 dist, org.bukkit.FluidCollisionMode.NEVER, true) == null;
     }
 
+    private static void samplePlayerCobwebExposure(org.bukkit.World world, ServerPlayer handle,
+                                                   PlayerSnapshot players, int index) {
+        var box = handle.getBoundingBox();
+        int bx0 = (int) Math.floor(box.minX + 1.0e-4), bx1 = (int) Math.floor(box.maxX - 1.0e-4);
+        int by0 = (int) Math.floor(box.minY + 1.0e-4), by1 = (int) Math.floor(box.maxY - 1.0e-4);
+        int bz0 = (int) Math.floor(box.minZ + 1.0e-4), bz1 = (int) Math.floor(box.maxZ - 1.0e-4);
+        boolean hasWeb = false, hasExposed = false;
+        double sumX = 0.0, sumZ = 0.0;
+        double px = handle.getX(), pz = handle.getZ();
+        for (int bx = bx0; bx <= bx1; bx++) {
+            for (int bz = bz0; bz <= bz1; bz++) {
+                if (!world.isChunkLoaded(bx >> 4, bz >> 4)) return;
+                double ix0 = Math.max(box.minX, bx), ix1 = Math.min(box.maxX, bx + 1.0);
+                double iz0 = Math.max(box.minZ, bz), iz1 = Math.min(box.maxZ, bz + 1.0);
+                double area = Math.max(0.0, ix1 - ix0) * Math.max(0.0, iz1 - iz0);
+                if (area <= 1.0e-7) continue;
+                for (int by = by0; by <= by1; by++) {
+                    double iy0 = Math.max(box.minY, by), iy1 = Math.min(box.maxY, by + 1.0);
+                    double vol = area * Math.max(0.0, iy1 - iy0);
+                    if (vol <= 1.0e-7) continue;
+                    org.bukkit.Material type = world.getBlockAt(bx, by, bz).getType();
+                    if (type == org.bukkit.Material.COBWEB) {
+                        hasWeb = true;
+                    } else if (!type.isSolid()) {
+                        hasExposed = true;
+                        double cx = (ix0 + ix1) * 0.5 - px;
+                        double cz = (iz0 + iz1) * 0.5 - pz;
+                        sumX += cx * vol;
+                        sumZ += cz * vol;
+                    }
+                }
+            }
+        }
+        players.touchingCobweb[index] = hasWeb;
+        players.allInCobweb[index] = hasWeb && !hasExposed;
+        double len = Math.hypot(sumX, sumZ);
+        if (hasWeb && hasExposed && len > 1.0e-4) {
+            players.webExposedX[index] = (float) (sumX / len);
+            players.webExposedZ[index] = (float) (sumZ / len);
+        }
+    }
+
     private static boolean hasAttackLineOfSight(org.bukkit.World world, double eyeX, double eyeY, double eyeZ,
                                                 ServerPlayer target) {
         double tx = target.getX(), tz = target.getZ();
         double targetFeet = target.getY();
-        return hasClearRay(world, eyeX, eyeY, eyeZ, tx, targetFeet + 0.9, tz)
-                || hasClearRay(world, eyeX, eyeY, eyeZ, tx, targetFeet + target.getEyeHeight(), tz);
+        if (hasClearRay(world, eyeX, eyeY, eyeZ, tx, targetFeet + 0.9, tz)
+                || hasClearRay(world, eyeX, eyeY, eyeZ, tx, targetFeet + target.getEyeHeight(), tz)) {
+            return true;
+        }
+        var box = target.getBoundingBox();
+        double edgeX = eyeX < box.minX ? box.minX + 0.04 : eyeX > box.maxX ? box.maxX - 0.04 : tx;
+        double edgeZ = eyeZ < box.minZ ? box.minZ + 0.04 : eyeZ > box.maxZ ? box.maxZ - 0.04 : tz;
+        return hasClearRay(world, eyeX, eyeY, eyeZ, edgeX, targetFeet + 0.35, edgeZ)
+                || hasClearRay(world, eyeX, eyeY, eyeZ, edgeX, targetFeet + 0.95, edgeZ)
+                || hasClearRay(world, eyeX, eyeY, eyeZ, edgeX, targetFeet + 1.55, edgeZ);
     }
 
     private static boolean isEntireBodyInCobweb(org.bukkit.World world,

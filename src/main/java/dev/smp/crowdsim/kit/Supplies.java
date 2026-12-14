@@ -9,10 +9,12 @@ import net.minecraft.world.item.alchemy.PotionContents;
 
 public final class Supplies {
     private int creeperEggs, tnt, pots, pearls, webs, rails, tntCarts, arrows, blocks, food, totems, rockets, endCrystals, obsidian, windCharges, anchorsHeld, glowstone;
+    private int quickCharge;
     private boolean bow, flameBow, flint, endless, elytra;
     private int buffs, buffMask;
 
     public int buffs() { return held(buffs); }    public int buffMask() { return buffMask; }
+    public int quickCharge() { return quickCharge; }
     public boolean glider() { return elytra; }    public boolean flameBow() { return flameBow; }    private String shooter, block;
 
     public String shooter() { return shooter; }
@@ -37,12 +39,16 @@ public final class Supplies {
                     supplies.addBuff(kind, stack.getCount());
                 }
                 if (ItemKinds.classify(stack) == ItemKinds.FOOD) supplies.food += stack.getCount();
-                if (key.equals("bow")) {
+                if (key.equals("bow") || key.equals("crossbow")) {
                     var enchants = stack.getOrDefault(DataComponents.ENCHANTMENTS,
-                            net.minecraft.world.item.enchantment.ItemEnchantments.EMPTY).keySet();
-                    for (var holder : enchants) {
+                            net.minecraft.world.item.enchantment.ItemEnchantments.EMPTY);
+                    for (var entry : enchants.entrySet()) {
+                        var holder = entry.getKey();
                         if (holder.is(net.minecraft.world.item.enchantment.Enchantments.INFINITY)) supplies.endlessBow();
                         if (holder.is(net.minecraft.world.item.enchantment.Enchantments.FLAME)) supplies.flameBow = true;
+                        if (holder.is(net.minecraft.world.item.enchantment.Enchantments.QUICK_CHARGE)) {
+                            supplies.quickCharge = Math.max(supplies.quickCharge, entry.getIntValue());
+                        }
                     }
                 }
             }

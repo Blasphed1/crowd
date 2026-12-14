@@ -26,6 +26,10 @@ public final class PlayerSnapshot {
     public final boolean[] wearingElytra;
     public final boolean[] gliding;
     public final boolean[] poppedRecently;
+    public final boolean[] touchingCobweb;
+    public final boolean[] allInCobweb;
+    public final float[] webExposedX;
+    public final float[] webExposedZ;
     public int count;
 
     public PlayerSnapshot(int capacity) {
@@ -50,6 +54,10 @@ public final class PlayerSnapshot {
         wearingElytra = new boolean[capacity];
         gliding = new boolean[capacity];
         poppedRecently = new boolean[capacity];
+        touchingCobweb = new boolean[capacity];
+        allInCobweb = new boolean[capacity];
+        webExposedX = new float[capacity];
+        webExposedZ = new float[capacity];
     }
 
     public void clear() {
@@ -83,6 +91,10 @@ public final class PlayerSnapshot {
         this.wearingElytra[slot] = false;
         this.gliding[slot] = false;
         this.poppedRecently[slot] = false;
+        this.touchingCobweb[slot] = false;
+        this.allInCobweb[slot] = false;
+        this.webExposedX[slot] = 0.0f;
+        this.webExposedZ[slot] = 0.0f;
         this.x[slot] = x;
         this.y[slot] = y;
         this.z[slot] = z;
