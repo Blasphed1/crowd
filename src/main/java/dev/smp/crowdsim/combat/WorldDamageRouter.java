@@ -712,6 +712,16 @@ public final class WorldDamageRouter implements Listener {
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onCreatureSpawn(org.bukkit.event.entity.CreatureSpawnEvent event) {
+        if (runtime.actorSlots() == 0) return;
+        if (event.getEntity() instanceof org.bukkit.entity.Creeper creeper) {
+            creeper.setMaxFuseTicks(20);
+            creeper.setFuseTicks(0);
+            creeper.ignite();
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onBlockPlacementGuard(org.bukkit.event.block.BlockPlaceEvent event) {
         if (runtime.actorSlots() == 0) return;
         org.bukkit.block.Block placed = event.getBlockPlaced();
@@ -730,6 +740,16 @@ public final class WorldDamageRouter implements Listener {
                     return;
                 }
             }
+        }
+        if (placed.getType() == Material.TNT) {
+            placed.setType(Material.AIR, false);
+            org.bukkit.Location center = placed.getLocation().add(0.5, 0.0, 0.5);
+            org.bukkit.entity.TNTPrimed tnt = placed.getWorld().spawn(center, org.bukkit.entity.TNTPrimed.class, spawned -> {
+                spawned.setFuseTicks(20);
+                spawned.setSource(event.getPlayer());
+            });
+            placedEntities.put(tnt, event.getPlayer().getUniqueId());
+            placed.getWorld().playSound(center, org.bukkit.Sound.ENTITY_TNT_PRIMED, 1.0f, 1.0f);
         }
     }
 
@@ -794,7 +814,9 @@ public final class WorldDamageRouter implements Listener {
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onTntPrimed(org.bukkit.event.entity.EntitySpawnEvent event) {
-        if (!(event.getEntity() instanceof org.bukkit.entity.TNTPrimed tnt) || tnt.getSource() != null) return;
+        if (!(event.getEntity() instanceof org.bukkit.entity.TNTPrimed tnt)) return;
+        if (runtime.actorSlots() > 0 && tnt.getFuseTicks() > 20) tnt.setFuseTicks(20);
+        if (tnt.getSource() != null) return;
         org.bukkit.Location at = tnt.getLocation();
         java.util.UUID id = placedBlocks.placer(at.getWorld().getUID(), at.getBlockX(), at.getBlockY(), at.getBlockZ(), serverTick);
         if (id != null) placedEntities.put(tnt, id);
@@ -830,17 +852,19 @@ public final class WorldDamageRouter implements Listener {
                     if (distance > reach || level.getChunkIfLoaded(
                             (int) Math.floor(state.x[slot]) >> 4, (int) Math.floor(state.z[slot]) >> 4) == null) continue;
                     double seen = exposure(level, center, state.x[slot], state.y[slot], state.z[slot]);
+                    int outcome = NpcDamage.REJECTED;
                     if (damages) {
                         float damage = ExplosionRules.difficultyScaled(
                                 ExplosionRules.damage(radius, distance, seen), kind, false, difficulty);
-                        int outcome = NpcDamage.hurt(state, slot, kind, damage, NpcDamage.EXTERNAL,
+                        outcome = NpcDamage.hurt(state, slot, kind, damage, NpcDamage.EXTERNAL,
                                 true, center.x, center.z, 0);
                         if (outcome > NpcDamage.BLOCKED) runtime.attribute(slot, killer, null);
                     }
 
                     boolean wind = source instanceof org.bukkit.entity.AbstractWindCharge;
                     double resistance = wind ? 0.0 : state.explosionKnockbackResistance[slot];
-                    double blastScale = wind ? knockbackMultiplier : knockbackMultiplier * 1.35;
+                    double blastScale = wind ? knockbackMultiplier
+                            : (damages && outcome == NpcDamage.BLOCKED ? knockbackMultiplier * 0.35 : knockbackMultiplier * 1.35);
                     double power = ExplosionRules.knockback(radius, distance, seen, resistance) * blastScale;
                     double eyeY = wind ? Math.max(dy + 1.62, 0.85) : Math.max(dy + 1.62, 0.70);
                     double length = Math.sqrt(dx * dx + eyeY * eyeY + dz * dz);

@@ -98,8 +98,12 @@ public final class LivingHazards {
         boolean ready = tick >= nextAttack.getOrDefault(mob, 0L);
 
         if (mob instanceof Creeper creeper) {
-            if (flat < 3.0 && Math.abs(dy) < 3.0 && seen) creeper.ignite();
-            else mob.getNavigation().moveTo(state.x[slot], state.y[slot], state.z[slot], 1.0);
+            if (flat < 3.0 && Math.abs(dy) < 3.0 && seen) {
+                creeper.maxSwell = 20;
+                creeper.ignite();
+            } else {
+                mob.getNavigation().moveTo(state.x[slot], state.y[slot], state.z[slot], 1.0);
+            }
             return;
         }
         if (mob instanceof Warden && seen && flat > 3.0 && flat < 15.0 && ready) {

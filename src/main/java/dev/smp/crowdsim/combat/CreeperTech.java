@@ -19,18 +19,18 @@ public final class CreeperTech {
     }
 
     public static int busyTicks(Move move) {        return switch (move) {
-            case WEB -> 14;
+            case WEB -> 12;
             case JUMP_PAD -> 12;
-            case CREEPER_THROW -> 22;
-            case DUNK -> 34;
-            case DOUBLE_CANNON -> 44;
-            case TNT_CANNON -> 26;
-            default -> 30;
+            case CREEPER_THROW -> 20;
+            case DUNK -> 32;
+            case DOUBLE_CANNON -> 40;
+            case TNT_CANNON -> 24;
+            default -> 26;
         };
     }
 
-    public static int flightTicks(double apart, boolean lob) {        int ticks = (int) Math.round(lob ? 10.0 + apart * 0.9 : 8.0 + apart * 0.5);
-        return Math.max(8, Math.min(40, ticks));
+    public static int flightTicks(double apart, boolean lob) {        int ticks = (int) Math.round(lob ? 8.0 + apart * 0.7 : 6.0 + apart * 0.45);
+        return Math.max(6, Math.min(24, ticks));
     }
 
     public static double[] lob(double dx, double dy, double dz, int ticks) {

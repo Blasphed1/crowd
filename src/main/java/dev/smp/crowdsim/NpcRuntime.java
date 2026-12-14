@@ -1093,6 +1093,7 @@ public final class NpcRuntime {
         double apart = d;
         boolean lob = go.move != CreeperTech.Move.CANNON || apart > 9.0;
         go.flight = CreeperTech.flightTicks(apart, lob) + (go.move == CreeperTech.Move.DOUBLE_CANNON ? 6 : 0);
+        if (go.move == CreeperTech.Move.CREEPER_THROW) go.flight = Math.min(16, go.flight);
 
         go.lobAt = go.move == CreeperTech.Move.CANNON && !lob ? 3 : go.move == CreeperTech.Move.DOUBLE_CANNON ? 16 : 10;
         go.blastAt = go.lobAt + 8;
@@ -1146,9 +1147,11 @@ public final class NpcRuntime {
                 go.tntA = ephemeral();
                 showAt(state, go, packets.primedTnt(go.tntA, cx, cy, cz, Vec3.ZERO));
                 showInHand(state, go.slot, org.bukkit.Material.TNT);
+                world.playSound(new org.bukkit.Location(world, cx, cy, cz), org.bukkit.Sound.ENTITY_TNT_PRIMED, 1.0f, 1.0f);
             } else {
                 showAt(state, go, packets.creeper(go.creeperA, cx, cy, cz));
                 showInHand(state, go.slot, org.bukkit.Material.CREEPER_SPAWN_EGG);
+                world.playSound(new org.bukkit.Location(world, cx, cy, cz), org.bukkit.Sound.ENTITY_CREEPER_PRIMED, 1.0f, 1.0f);
                 if (go.move == CreeperTech.Move.DOUBLE_CANNON) {
                     go.creeperB = ephemeral();
                     showAt(state, go, packets.creeper(go.creeperB, cx + sideX, cy, cz + sideZ));
@@ -1203,7 +1206,7 @@ public final class NpcRuntime {
 
     private void throwCreeper(CrowdState state, CreeperMove go, org.bukkit.World world, long age,
                               java.util.Iterator<CreeperMove> it) {
-        final int hitAt = 6;
+        final int hitAt = 4;
         if (age == 0) {
             go.px = go.fromX + go.dirX * 1.5;
             go.py = go.fromY;
@@ -1211,6 +1214,7 @@ public final class NpcRuntime {
             go.creeperA = ephemeral();
             showAt(state, go, packets.creeper(go.creeperA, go.px, go.py, go.pz));
             showInHand(state, go.slot, org.bukkit.Material.CREEPER_SPAWN_EGG);
+            world.playSound(new org.bukkit.Location(world, go.px, go.py, go.pz), org.bukkit.Sound.ENTITY_CREEPER_PRIMED, 1.0f, 1.0f);
             forViewersOf(state, go.slot, viewer -> send(viewer, packets.swing(go.actorId)));
         }
         if (age == hitAt) {
@@ -1222,7 +1226,6 @@ public final class NpcRuntime {
                     (byte) 0, (byte) 0, false));
             double[] v = CreeperTech.lob(go.aimX - go.px, go.aimY + 0.3 - go.py, go.aimZ - go.pz, go.flight);
             go.vx = v[0]; go.vy = v[1]; go.vz = v[2];
-            world.playSound(new org.bukkit.Location(world, go.px, go.py, go.pz), org.bukkit.Sound.ENTITY_CREEPER_PRIMED, 1.0f, 1.0f);
         }
         if (age > hitAt && age <= hitAt + go.flight) {
             double prevX = go.px, prevY = go.py, prevZ = go.pz;
@@ -1277,11 +1280,12 @@ public final class NpcRuntime {
             }
             go.tntA = ephemeral();
             showAt(state, go, packets.primedTnt(go.tntA, wx, by, wz, Vec3.ZERO));
+            world.playSound(new org.bukkit.Location(world, wx, by, wz), org.bukkit.Sound.ENTITY_TNT_PRIMED, 1.0f, 1.0f);
             showInHand(state, go.slot, org.bukkit.Material.TNT);
             forViewersOf(state, go.slot, viewer -> send(viewer, packets.swing(go.actorId)));
         }
         if (age == 4) restoreHand(state, go.slot);
-        if (age >= 32) {
+        if (age >= 20) {
             remove(go.tntA);
             blastAt(state, go, world, wx, by + 0.5, wz, (float) TNT_BLAST);
             it.remove();
@@ -3023,7 +3027,44 @@ public final class NpcRuntime {
                     : world.getEntitiesByClass(org.bukkit.entity.minecart.ExplosiveMinecart.class)) {
                 if (cart.isDead() || !cart.isValid()) continue;
                 org.bukkit.Location at = cart.getLocation();
-                kernel.addCartThreat(wi, cart.getEntityId(), at.getX(), at.getY(), at.getZ());
+                kernel.addCartThreat(wi, cart.getEntityId(), at.getX(), at.getY(), at.getZ(), false);
+            }
+            for (org.bukkit.entity.TNTPrimed tnt
+                    : world.getEntitiesByClass(org.bukkit.entity.TNTPrimed.class)) {
+                if (tnt.isDead() || !tnt.isValid()) continue;
+                org.bukkit.Location at = tnt.getLocation();
+                org.bukkit.util.Vector vel = tnt.getVelocity();
+                int lead = Math.min(4, Math.max(0, tnt.getFuseTicks()));
+                kernel.addCartThreat(wi, tnt.getEntityId(),
+                        at.getX() + vel.getX() * lead, at.getY() + vel.getY() * lead, at.getZ() + vel.getZ() * lead, true);
+            }
+            for (org.bukkit.entity.Creeper creeper
+                    : world.getEntitiesByClass(org.bukkit.entity.Creeper.class)) {
+                if (creeper.isDead() || !creeper.isValid()) continue;
+                if (!creeper.isIgnited() && creeper.getFuseTicks() <= 0 && creeper.getTarget() == null) continue;
+                org.bukkit.Location at = creeper.getLocation();
+                kernel.addCartThreat(wi, creeper.getEntityId(), at.getX(), at.getY(), at.getZ(), true);
+            }
+        }
+        for (CreeperMove go : creeperMoves) {
+            if (go.move == CreeperTech.Move.JUMP_PAD) continue;
+            if (go.move == CreeperTech.Move.WEB) {
+                double wx = Math.floor(go.fromX + go.dirX * 1.6) + 0.5;
+                double wz = Math.floor(go.fromZ + go.dirZ * 1.6) + 0.5;
+                int id = go.tntA >= 0 ? go.tntA : (go.actorId ^ 0x515151);
+                kernel.addCartThreat(go.worldIndex, id, wx, Math.floor(go.fromY) + 0.5, wz, true);
+            } else if (go.move == CreeperTech.Move.CREEPER_THROW) {
+                boolean airborne = tick - go.start >= 4;
+                int id = go.creeperA >= 0 ? go.creeperA : (go.actorId ^ 0x616161);
+                kernel.addCartThreat(go.worldIndex, id,
+                        airborne ? go.aimX : go.px, airborne ? go.aimY + 0.3 : go.py, airborne ? go.aimZ : go.pz, true);
+            } else if (!go.launched) {
+                double cx = go.fromX + go.dirX * 2.0, cz = go.fromZ + go.dirZ * 2.0;
+                int id = go.tntA >= 0 ? go.tntA : (go.creeperA >= 0 ? go.creeperA : (go.actorId ^ 0x717171));
+                kernel.addCartThreat(go.worldIndex, id, cx, go.fromY + 0.5, cz, true);
+            } else if (!go.fired || go.move == CreeperTech.Move.DUNK) {
+                int id = go.tntA >= 0 ? go.tntA : (go.tntB >= 0 ? go.tntB : (go.actorId ^ 0x727272));
+                kernel.addCartThreat(go.worldIndex, id, go.aimX, go.aimY + 0.5, go.aimZ, true);
             }
         }
         router.tick();
@@ -3458,7 +3499,9 @@ public final class NpcRuntime {
                     boolean isCharged = CombatGenomeRules.isChargedSwing(state, i);
                     boolean isSprinting = (state.flags[i] & CrowdState.SPRINTING) != 0;
                     boolean isGrounded = (state.flags[i] & CrowdState.GROUNDED) != 0;
-                    boolean isSweep = !isCrit && !isSprinting && isGrounded && isCharged
+                    boolean allowNullSweep = state.rank[i] <= 0 || Math.floorMod(
+                            (state.entityId[i] * 31L) ^ (((state.swings[i] - 1) & 0xffL) * 17L) ^ state.personalityGenome[i], 100) < 5;
+                    boolean isSweep = !isCrit && !isSprinting && isGrounded && isCharged && allowNullSweep
                             && state.weaponKindByHotbar[weaponIndex] == ItemKinds.SWORD;
 
                     DamageSource source = new DamageSource(level.registryAccess().lookupOrThrow(Registries.DAMAGE_TYPE)

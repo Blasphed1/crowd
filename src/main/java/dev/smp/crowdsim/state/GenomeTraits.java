@@ -38,7 +38,7 @@ public final class GenomeTraits {
 
     public static double preferredReach(int skill) { return 2.6 + (skill & 0xff) * (0.25 / 255.0); }
     public static int axeSwapTicks(int skill) { return 1 + (skill & 1); }
-    public static float healThreshold(int skill) { return 6.0f + (skill & 0xff) * (8.0f / 255.0f); }
+    public static float healThreshold(int skill) { return 10.0f + (skill & 0xff) * (6.0f / 255.0f); }
     public static int totemRestockTicks(int skill) { return 6 + (255 - (skill & 0xff)) * 6 / 255; }
     public static float aimOmega(int personality) { return 18.0f + (personality & 0xff) * (8.0f / 255.0f); }
     public static double socialRadius(int personality) { return 2.0 + (personality & 0xff) * (6.0 / 255.0); }
