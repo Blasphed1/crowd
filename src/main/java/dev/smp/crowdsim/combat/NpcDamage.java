@@ -181,7 +181,7 @@ public final class NpcDamage {
         state.scripted[slot] = 0;
         state.windUsed[slot] = state.windTimer[slot] = 0;
         state.rocketsUsed[slot] = state.diveTimer[slot] = 0;
-        state.stunSlamPending[slot] = 0;
+        state.stunSlamPending[slot] = state.rocketBoostTicks[slot] = 0;
         state.invisible[slot] = (byte) (state.innateInvis[slot] != 0 && state.totemCharges[slot] > 0 ? 1 : 0);
         state.buffsUsed[slot] = state.buffTimer[slot] = state.strengthTicks[slot] = state.speedTicks[slot] = 0;
         state.strengthAmplifier[slot] = state.speedAmplifier[slot] = 0;

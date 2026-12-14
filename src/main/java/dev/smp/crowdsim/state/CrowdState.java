@@ -272,7 +272,7 @@ public final class CrowdState {
 
     public final byte[] huntsFliers;
     public final byte[] flameBow;
-    public final byte[] invisible, innateInvis, stunSlamPending;
+    public final byte[] invisible, innateInvis, stunSlamPending, rocketBoostTicks;
 
     public final byte[] rocketsCarried;
     public final int[] rocketsUsed;
@@ -542,6 +542,7 @@ public final class CrowdState {
         invisible = new byte[paddedCapacity];
         innateInvis = new byte[paddedCapacity];
         stunSlamPending = new byte[paddedCapacity];
+        rocketBoostTicks = new byte[paddedCapacity];
         pathGoalX = new float[paddedCapacity];
         pathGoalY = new float[paddedCapacity];
         pathGoalZ = new float[paddedCapacity];
@@ -800,6 +801,7 @@ public final class CrowdState {
         System.arraycopy(source.invisible, 0, invisible, 0, used);
         System.arraycopy(source.innateInvis, 0, innateInvis, 0, used);
         System.arraycopy(source.stunSlamPending, 0, stunSlamPending, 0, used);
+        System.arraycopy(source.rocketBoostTicks, 0, rocketBoostTicks, 0, used);
         System.arraycopy(source.pathGoalX, 0, pathGoalX, 0, used);
         System.arraycopy(source.pathGoalY, 0, pathGoalY, 0, used);
         System.arraycopy(source.pathGoalZ, 0, pathGoalZ, 0, used);

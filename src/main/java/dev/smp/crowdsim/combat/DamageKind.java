@@ -24,6 +24,7 @@ public enum DamageKind {
     SWEET_BERRY_BUSH("sweetBerryBush", Flag.BYPASS_SHIELD, Scaling.NON_PLAYER),
     FREEZE("freeze", Flag.BYPASS_ARMOR, Scaling.NON_PLAYER),
     FALL("fall", Flag.BYPASS_ARMOR | Flag.FALL, Scaling.NON_PLAYER),
+    FLY_INTO_WALL("flyIntoWall", Flag.BYPASS_ARMOR, Scaling.NON_PLAYER),
     LIGHTNING("lightningBolt", Flag.BYPASS_SHIELD, Scaling.NON_PLAYER),
     OUT_OF_WORLD("outOfWorld", Flag.BYPASS_ARMOR | Flag.BYPASS_INVULNERABILITY | Flag.BYPASS_RESISTANCE,
             Scaling.NON_PLAYER),

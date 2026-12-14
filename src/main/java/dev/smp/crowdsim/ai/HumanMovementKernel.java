@@ -38,7 +38,7 @@ public final class HumanMovementKernel {
     private static final float WIND_LAUNCH = 0.95f, SMASH_FROM = 1.5f;
     private static final int WIND_RISE_TICKS = 5, WIND_LONGEST = 60, WIND_PAUSE_TICKS = 80;
     private static final double ROCKET_FROM = 5.0, ROCKET_TO = 48.0, ROCKET_HEIGHT = 16.0;
-    private static final int ROCKET_CLIMB_TICKS = 18, ROCKET_LONGEST = 140, ROCKET_PAUSE_TICKS = 6;
+    private static final int ROCKET_CLIMB_TICKS = 22, ROCKET_LONGEST = 140, ROCKET_PAUSE_TICKS = 6;
     private static final int BUFF_THROW_TICKS = 6, BUFF_PAUSE_TICKS = 14;
     private static final double BUFF_WITHIN = 40.0;
     private static final double GUARD_LEASH = 18.0, GUARD_AT = 0.9;
@@ -93,7 +93,7 @@ public final class HumanMovementKernel {
     public static final int CART_TICKS = 24;    private static final int CART_PAUSE_TICKS = 100;
     private static final int CART_BOW_DRAW_AGE = 4;
     private static final int CART_PLACE_DONE_AGE = 13;
-    private static final double SWAP_MACE_AT = 3.6;
+    private static final double SWAP_MACE_AT = 4.6;
 
     private static final int SKIP_BACK_COOLDOWN = 5;
     private static final double WALK_SPEED = 4.317;
@@ -1823,8 +1823,14 @@ public final class HumanMovementKernel {
         double dx = hasTarget ? foundTargetX - in.x[actor] : 0.0, dz = hasTarget ? foundTargetZ - in.z[actor] : 0.0;
         double flat = Math.hypot(dx, dz);
         double dist3d = hasTarget ? Math.sqrt(dx * dx + Math.pow(foundTargetY - in.y[actor], 2) + dz * dz) : 99.0;
+        double vx_t = in.vx[actor] / 20.0, vy_t = in.vy[actor], vz_t = in.vz[actor] / 20.0;
+        double totalSpeed = Math.sqrt(vx_t * vx_t + vy_t * vy_t + vz_t * vz_t);
+        int boost = in.rocketBoostTicks[actor] & 0xff;
         boolean climbing = since <= 4 || (since <= ROCKET_CLIMB_TICKS && hasTarget && in.y[actor] - foundTargetY < ROCKET_HEIGHT);
-        if (since == 4 && in.rocketsUsed[actor] < in.rocketsCarried[actor]) {
+        if (since == 1) {
+            boost = 0;
+        } else if (since == 4 && in.rocketsUsed[actor] < in.rocketsCarried[actor]) {
+            boost = 18;
             out.rocketsUsed[actor]++;
             out.damageEvents[actor] |= NpcDamage.EVENT_ROCKET;
             out.flags[actor] |= CrowdState.ANIMATE_INTENT;
@@ -1832,7 +1838,8 @@ public final class HumanMovementKernel {
         if (!climbing && hasTarget && since < ROCKET_LONGEST - 20 && foundTargetY > in.y[actor] + 4.0 && dist3d > 7.0) {
             climbing = true;
             out.diveTimer[actor] = 5;
-            if (tick % 16 == 0 && in.rocketsUsed[actor] < in.rocketsCarried[actor]) {
+            if (boost == 0 && totalSpeed < 0.85 && in.rocketsUsed[actor] < in.rocketsCarried[actor]) {
+                boost = 18;
                 out.rocketsUsed[actor]++;
                 out.damageEvents[actor] |= NpcDamage.EVENT_ROCKET;
                 out.flags[actor] |= CrowdState.ANIMATE_INTENT;
@@ -1840,7 +1847,8 @@ public final class HumanMovementKernel {
         }
         if (!climbing && since <= ROCKET_CLIMB_TICKS) {
             out.diveTimer[actor] = ROCKET_CLIMB_TICKS + 1;
-            if (in.rocketsUsed[actor] < in.rocketsCarried[actor]) {
+            if (boost == 0 && flat > 10.0 && in.rocketsUsed[actor] < in.rocketsCarried[actor]) {
+                boost = 14;
                 out.rocketsUsed[actor]++;
                 out.damageEvents[actor] |= NpcDamage.EVENT_ROCKET;
                 out.flags[actor] |= CrowdState.ANIMATE_INTENT;
@@ -1849,10 +1857,11 @@ public final class HumanMovementKernel {
         boolean stunPending = in.stunSlamPending[actor] != 0;
         out.stunSlamPending[actor] = 0;
         boolean wasGliding = (in.flags[actor] & CrowdState.GLIDING) != 0;
-        boolean swapToMaceChest = stunPending || (hasTarget && !climbing && in.vy[actor] < -0.10f
-                && (dist3d <= SWAP_MACE_AT || (!wasGliding && since > ROCKET_CLIMB_TICKS && dist3d <= 4.0)));
+        boolean swapToMaceChest = stunPending || (hasTarget && !climbing && vy_t < -0.15
+                && (dist3d <= SWAP_MACE_AT || (!wasGliding && since > ROCKET_CLIMB_TICKS && dist3d <= 5.2)));
         if (swapToMaceChest) {
             out.flags[actor] &= ~CrowdState.GLIDING;
+            boost = 0;
             if (mace >= 0 && (in.hotbarSlot[actor] & 0xff) != mace) {
                 out.hotbarSlot[actor] = (byte) mace;
                 out.dirtyEquipmentMask[actor] |= 1;
@@ -1867,72 +1876,22 @@ public final class HumanMovementKernel {
             }
         }
 
-        double vy, speed;
-        if (stunPending && hasTarget) {
-            double aimDy = foundTargetY - in.y[actor];
-            vy = Math.max(-0.45, Math.min(-0.08, aimDy * 0.45));
-            speed = Math.min(0.95, flat * 0.6);
-        } else if (since == 1) {
-            // Put on Elytra & jump first before opening glide and using firework rocket
-            vy = 0.42;
-            speed = Math.min(0.28, flat * 0.2);
-        } else if (since <= 3) {
-            // Short takeoff glide before firing firework on tick 4
-            vy = Math.max(0.05, in.vy[actor] - 0.08);
-            speed = Math.min(0.45, flat * 0.25);
-        } else if (climbing) {
-            double ramp = Math.min(1.30, 0.72 + (since - 4) * 0.14);
-            double desiredHoriz = Math.min(0.60, flat * 0.22);
-            double desiredVy = Math.min(1.15, Math.sqrt(Math.max(0.1, ramp * ramp - desiredHoriz * desiredHoriz)));
-            double prevSpeed = Math.hypot(in.vx[actor] / 20.0, in.vz[actor] / 20.0);
-            speed = prevSpeed + (desiredHoriz - prevSpeed) * 0.45;
-            vy = in.vy[actor] + (desiredVy - in.vy[actor]) * 0.45;
-            double mag = Math.hypot(speed, vy);
-            if (mag > 1.30) {
-                double s = 1.30 / mag;
-                speed *= s;
-                vy *= s;
-            }
-        } else if (hasTarget && since < ROCKET_LONGEST) {
-            double aimDy = (foundTargetY + 0.4) - in.y[actor];
-            double totalDist = Math.max(0.1, Math.hypot(flat, aimDy));
-            int diveAge = Math.max(0, since - ROCKET_CLIMB_TICKS);
-            double cruiseMax = diveAge <= 20 ? 1.42 : 1.15;
-            double targetSpeed = swapToMaceChest ? Math.min(1.30, Math.max(0.75, totalDist * 0.75)) : cruiseMax;
-            double targetVy = (aimDy / totalDist) * targetSpeed;
-            if (in.y[actor] > foundTargetY + 1.0 && targetVy > -0.35) targetVy = -0.35;
-            double targetHoriz = (flat / totalDist) * targetSpeed;
-            double prevHoriz = Math.hypot(in.vx[actor] / 20.0, in.vz[actor] / 20.0);
-            vy = in.vy[actor] + (targetVy - in.vy[actor]) * 0.28;
-            speed = prevHoriz + (targetHoriz - prevHoriz) * 0.28;
-            double mag = Math.hypot(speed, vy);
-            if (mag > cruiseMax) {
-                double s = cruiseMax / mag;
-                speed *= s;
-                vy *= s;
-            }
-        } else {
-            vy = Math.max(-0.55, in.vy[actor] - 0.12);
-            speed = Math.min(0.85, flat);
-        }
-        double mx = flat > 1.0e-6 ? dx / flat * speed : 0.0, mz = flat > 1.0e-6 ? dz / flat * speed : 0.0;
-        TerrainCollision.fly(collision, in, out, actor, mx, mz, vy);
-        if (climbing && out.y[actor] == in.y[actor]) {
-            out.diveTimer[actor] = ROCKET_CLIMB_TICKS + 1;
-        }
-        out.vx[actor] = (float) (mx * 20.0);
-        out.vz[actor] = (float) (mz * 20.0);
-        out.vy[actor] = (float) vy;
-        double descent = Math.max(0.0, in.y[actor] - out.y[actor]);
-        out.fallDistance[actor] = stunPending ? (float) (in.fallDistance[actor] + descent)
-                : (vy < 0.0 ? (float) (in.fallDistance[actor] + descent) : 0.0f);
-        out.landedFall[actor] = 0.0f;
         float aimYaw = in.desiredYaw[actor];
-        if (hasTarget) {
+        if (hasTarget && flat > 1.0e-4) {
             aimYaw = (float) Math.toDegrees(Math.atan2(-dx, dz));
             out.desiredYaw[actor] = aimYaw;
         }
-        float aimPitch = clamp((float) -Math.toDegrees(Math.atan2(vy, Math.max(0.01, speed))), -89.0f, 89.0f);
+        float aimPitch;
+        if (since <= 3) {
+            aimPitch = -40.0f;
+        } else if (climbing) {
+            aimPitch = -62.0f;
+        } else if (hasTarget && since < ROCKET_LONGEST) {
+            double aimDy = (foundTargetY + 0.5) - in.y[actor];
+            aimPitch = clamp((float) -Math.toDegrees(Math.atan2(aimDy, Math.max(0.25, flat))), -65.0f, 82.0f);
+        } else {
+            aimPitch = 20.0f;
+        }
         out.desiredPitch[actor] = aimPitch;
         int aimStyle = GenomeTraits.trait(personality, GenomeTraits.AIM_STYLE);
         float omega = GenomeTraits.aimOmega(aimStyle) * (float) headTracking;
@@ -1942,6 +1901,91 @@ public final class HumanMovementKernel {
         integrateSpring(in.pitch[actor], in.pitchVelocity[actor],
                 aimPitch, omega, dt,
                 out.pitch, out.pitchVelocity, actor, false);
+
+        double yawRad = Math.toRadians(out.yaw[actor]);
+        double pitchRad = Math.toRadians(out.pitch[actor]);
+        double cosPitch = Math.cos(pitchRad);
+        double lx = -Math.sin(yawRad) * cosPitch;
+        double ly = -Math.sin(pitchRad);
+        double lz = Math.cos(yawRad) * cosPitch;
+
+        if (since == 1) {
+            vy_t = 0.42;
+        } else if (since <= 3) {
+            vy_t = (vy_t - 0.08) * 0.98;
+            vx_t *= 0.91;
+            vz_t *= 0.91;
+        } else if (!swapToMaceChest) {
+            if (boost > 0) {
+                vx_t += lx * 0.1 + (lx * 1.5 - vx_t) * 0.5;
+                vy_t += ly * 0.1 + (ly * 1.5 - vy_t) * 0.5;
+                vz_t += lz * 0.1 + (lz * 1.5 - vz_t) * 0.5;
+                boost--;
+            }
+            double lookHoriz = Math.hypot(lx, lz);
+            double velHoriz = Math.hypot(vx_t, vz_t);
+            double cosSq = cosPitch * cosPitch;
+            vy_t += 0.08 * (-1.0 + cosSq * 0.75);
+            if (vy_t < 0.0 && lookHoriz > 1.0e-6) {
+                double accel = vy_t * -0.1 * cosSq;
+                vx_t += lx * accel / lookHoriz;
+                vz_t += lz * accel / lookHoriz;
+                vy_t += accel;
+            }
+            if (pitchRad < 0.0 && lookHoriz > 1.0e-6) {
+                double lift = velHoriz * -Math.sin(pitchRad) * 0.04;
+                vx_t += -lx * lift / lookHoriz;
+                vz_t += -lz * lift / lookHoriz;
+                vy_t += lift * 3.2;
+            }
+            if (lookHoriz > 1.0e-6) {
+                vx_t += (lx / lookHoriz * velHoriz - vx_t) * 0.1;
+                vz_t += (lz / lookHoriz * velHoriz - vz_t) * 0.1;
+            }
+            vx_t *= 0.9900000095367432;
+            vy_t *= 0.9800000190734863;
+            vz_t *= 0.9900000095367432;
+        } else if (stunPending && hasTarget) {
+            vy_t = Math.max(-0.55, Math.min(-0.10, (foundTargetY - in.y[actor]) * 0.45));
+            vx_t *= 0.85;
+            vz_t *= 0.85;
+        } else {
+            // Chestplate + Mace freefall: full vanilla -0.08/t gravity with preserved momentum
+            vy_t = (vy_t - 0.08) * 0.98;
+            vx_t *= 0.91;
+            vz_t *= 0.91;
+            if (hasTarget && flat > 1.0e-4) {
+                vx_t += (dx / flat) * 0.025;
+                vz_t += (dz / flat) * 0.025;
+            }
+        }
+        out.rocketBoostTicks[actor] = (byte) boost;
+
+        double beforeHoriz = Math.hypot(vx_t, vz_t);
+        TerrainCollision.fly(collision, in, out, actor, vx_t, vz_t, vy_t);
+        boolean horizCrash = out.x[actor] == in.x[actor] || out.z[actor] == in.z[actor];
+        if (out.x[actor] == in.x[actor]) vx_t = 0.0;
+        if (out.z[actor] == in.z[actor]) vz_t = 0.0;
+        if (vy_t > 0.0 && out.y[actor] == in.y[actor]) vy_t = 0.0;
+        if ((out.flags[actor] & CrowdState.GLIDING) != 0 && horizCrash) {
+            double afterHoriz = Math.hypot(vx_t, vz_t);
+            float kinetic = (float) ((beforeHoriz - afterHoriz) * 10.0 - 3.0);
+            if (kinetic > 0.0f) NpcDamage.hurt(out, actor, DamageKind.FLY_INTO_WALL, kinetic, -1);
+        }
+        if (climbing && since > 4 && out.y[actor] == in.y[actor]) {
+            out.diveTimer[actor] = ROCKET_CLIMB_TICKS + 1;
+        }
+        out.vx[actor] = (float) (vx_t * 20.0);
+        out.vz[actor] = (float) (vz_t * 20.0);
+        out.vy[actor] = (float) vy_t;
+        double descent = Math.max(0.0, in.y[actor] - out.y[actor]);
+        boolean glidingNow = (out.flags[actor] & CrowdState.GLIDING) != 0;
+        if (stunPending || !glidingNow || vy_t < -0.5) {
+            out.fallDistance[actor] = vy_t < 0.0 || stunPending ? (float) (in.fallDistance[actor] + descent) : 0.0f;
+        } else {
+            out.fallDistance[actor] = vy_t >= 0.0 ? 0.0f : Math.min(in.fallDistance[actor], 1.0f);
+        }
+        out.landedFall[actor] = 0.0f;
         out.combatTargetSlot[actor] = foundTargetSlot;
         out.combatTargetPlayerId[actor] = foundTargetPlayerId;
 
@@ -2005,6 +2049,7 @@ public final class HumanMovementKernel {
         out.attackCooldown[actor] = Math.max(0, in.attackCooldown[actor] - 1);
         if ((out.flags[actor] & CrowdState.GROUNDED) != 0 && since > 3) {
             out.flags[actor] &= ~CrowdState.GLIDING;
+            out.rocketBoostTicks[actor] = 0;
             out.diveTimer[actor] = -pauseCooldown;
             out.fallDistance[actor] = 0.0f;
             out.vx[actor] = out.vy[actor] = out.vz[actor] = 0.0f;
@@ -2077,7 +2122,7 @@ public final class HumanMovementKernel {
     private static void dropAttacks(CrowdState state, int actor) {
         state.pearlTimer[actor] = state.potTimer[actor] = state.cartTimer[actor] = state.bowTimer[actor] = 0;
         state.crystalTimer[actor] = state.windTimer[actor] = state.diveTimer[actor] = 0;
-        state.stunSlamPending[actor] = 0;
+        state.stunSlamPending[actor] = state.rocketBoostTicks[actor] = 0;
         if (state.crossbow[actor] == CrowdState.CROSSBOW_LOADING) state.crossbow[actor] = CrowdState.CROSSBOW_EMPTY;
     }
 

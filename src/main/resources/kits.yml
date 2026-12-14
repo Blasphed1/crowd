@@ -204,13 +204,11 @@ kits:
     hotbar:
       - {material: netherite_sword, enchants: {sharpness: 3}}
       - {material: netherite_axe, enchants: {sharpness: 3}}
-      - bow
       - {material: golden_apple, amount: 64}
       - {material: ender_pearl, amount: 4}
     inventory:
       - elytra
       - {material: firework_rocket, amount: 64}
-      - {material: arrow, amount: 64}
       - {material: cobblestone, amount: 64}
       - {material: splash_potion, potion: strong_healing}
       - {material: splash_potion, potion: strong_healing}
@@ -231,15 +229,12 @@ kits:
     hotbar:
       - {material: netherite_sword, enchants: {sharpness: 3}}
       - {material: netherite_axe, enchants: {sharpness: 3}}
-      - bow
       - {material: golden_apple, amount: 64}
       - {material: ender_pearl, amount: 4}
       - shield
-      - totem_of_undying
     inventory:
       - elytra
       - {material: firework_rocket, amount: 64}
-      - {material: arrow, amount: 64}
       - {material: cobblestone, amount: 64}
       - {material: splash_potion, potion: strong_healing}
       - {material: splash_potion, potion: strong_healing}
@@ -249,7 +244,6 @@ kits:
       - {material: splash_potion, potion: strong_swiftness}
       - {material: splash_potion, potion: strong_swiftness}
       - {material: splash_potion, potion: fire_resistance}
-      - totem_of_undying
   null_commander:
     weight: 0
     armor:
@@ -261,14 +255,12 @@ kits:
     hotbar:
       - {material: netherite_sword, enchants: {sharpness: 4}}
       - {material: netherite_axe, enchants: {sharpness: 4}}
-      - bow
       - {material: golden_apple, amount: 64}
       - {material: ender_pearl, amount: 8}
       - {material: cobweb, amount: 8}
     inventory:
       - elytra
       - {material: firework_rocket, amount: 64}
-      - {material: arrow, amount: 64}
       - {material: cobblestone, amount: 64}
       - {material: splash_potion, potion: strong_healing}
       - {material: splash_potion, potion: strong_healing}
@@ -276,8 +268,6 @@ kits:
       - {material: splash_potion, potion: strong_healing}
       - {material: splash_potion, potion: strong_healing}
       - {material: splash_potion, potion: strong_healing}
-      - totem_of_undying
-      - totem_of_undying
       - {material: splash_potion, potion: strong_strength}
       - {material: splash_potion, potion: strong_strength}
       - {material: splash_potion, potion: strong_swiftness}
@@ -323,14 +313,12 @@ kits:
     hotbar:
       - {material: netherite_sword, enchants: {sharpness: 5}}
       - {material: netherite_axe, enchants: {sharpness: 5}}
-      - bow
       - {material: golden_apple, amount: 64}
       - {material: ender_pearl, amount: 16}
       - {material: cobweb, amount: 16}
       - {material: rail, amount: 16}
       - flint_and_steel
     inventory:
-      - {material: arrow, amount: 64}
       - {material: cobblestone, amount: 64}
       - tnt_minecart
       - tnt_minecart
@@ -459,9 +447,6 @@ kits:
       - {material: golden_apple, amount: 64}
       - {material: ender_pearl, amount: 16}
     inventory:
-      - totem_of_undying
-      - totem_of_undying
-      - totem_of_undying
       - {material: splash_potion, potion: strong_strength}
       - {material: splash_potion, potion: strong_strength}
       - {material: splash_potion, potion: strong_swiftness}
@@ -482,9 +467,6 @@ kits:
       - {material: golden_apple, amount: 64}
       - {material: ender_pearl, amount: 16}
     inventory:
-      - totem_of_undying
-      - totem_of_undying
-      - totem_of_undying
       - {material: splash_potion, potion: strong_strength}
       - {material: splash_potion, potion: strong_strength}
       - {material: splash_potion, potion: strong_swiftness}

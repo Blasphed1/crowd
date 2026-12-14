@@ -9,7 +9,7 @@ import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.file.YamlConfiguration;
 
 public final class KitMigration {
-    public static final int VERSION = 11, PROFILES = 5;    private static final Set<String> TAKEN_OUT = Set.of("end_crystal", "respawn_anchor", "glowstone", "crossbow");
+    public static final int VERSION = 12, PROFILES = 5;    private static final Set<String> TAKEN_OUT = Set.of("end_crystal", "respawn_anchor", "glowstone", "crossbow");
 
     private static final Map<String, String> WEAKER_TIERS = Map.of(
             "null_soldier", "ht4:20, lt3:30, ht3:30, lt2:15, ht2:4, lt1:1",
@@ -32,6 +32,7 @@ public final class KitMigration {
             if (was < 9) limitWraithSingleTotem(kits);
             if (was < 10) upgradeWraithMaceAndAxe(kits);
             if (was < 11) ensureAllFighterAxes(kits);
+            if (was < 12) normalizeNullKits(kits);
             giveBuffs(kits);
             return true;
         }
@@ -63,8 +64,30 @@ public final class KitMigration {
         limitWraithSingleTotem(kits);
         upgradeWraithMaceAndAxe(kits);
         ensureAllFighterAxes(kits);
+        normalizeNullKits(kits);
         giveBuffs(kits);
         return true;
+    }
+
+    private static void normalizeNullKits(YamlConfiguration kits) {
+        for (String name : new String[] {"null_soldier", "null_shield", "null_commander", "null_general", "null_mace", "null_spear"}) {
+            if (!kits.contains("kits." + name)) continue;
+            for (String list : new String[] {"hotbar", "inventory"}) {
+                List<?> items = kits.getList("kits." + name + "." + list);
+                if (items == null) continue;
+                List<Object> cleaned = new ArrayList<>(items.size());
+                for (Object item : items) {
+                    String mat = item instanceof Map<?, ?> map ? String.valueOf(map.get("material"))
+                            : item instanceof ConfigurationSection s ? s.getString("material", "") : String.valueOf(item);
+                    if ("bow".equals(mat) || "arrow".equals(mat) || "spectral_arrow".equals(mat) || "tipped_arrow".equals(mat))
+                        continue;
+                    if ("totem_of_undying".equals(mat) && !"null_general".equals(name))
+                        continue;
+                    cleaned.add(item);
+                }
+                kits.set("kits." + name + "." + list, cleaned);
+            }
+        }
     }
 
     private static void ensureAllFighterAxes(YamlConfiguration kits) {
