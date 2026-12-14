@@ -2483,7 +2483,7 @@ public final class NpcRuntime {
 
     private LoadoutRegistry.Kit pickNullArchetype(int randomSeed) {
         int roll = Math.floorMod(randomSeed, 100);
-        String name = roll < 50 ? "null_mace" : roll < 85 ? "null_soldier" : "null_shield";
+        String name = roll < 45 ? "null_mace" : roll < 80 ? "null_soldier" : "null_shield";
         return loadouts.require(name);
     }
 

@@ -9,7 +9,7 @@ import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.file.YamlConfiguration;
 
 public final class KitMigration {
-    public static final int VERSION = 17, PROFILES = 5;    private static final Set<String> TAKEN_OUT = Set.of("end_crystal", "respawn_anchor", "glowstone", "crossbow");
+    public static final int VERSION = 18, PROFILES = 5;    private static final Set<String> TAKEN_OUT = Set.of("end_crystal", "respawn_anchor", "glowstone", "crossbow");
 
     private static final Map<String, String> WEAKER_TIERS = Map.of(
             "null_soldier", "ht4:20, lt3:30, ht3:30, lt2:15, ht2:4, lt1:1",
@@ -38,6 +38,7 @@ public final class KitMigration {
             if (was < 15) upgradeAllMacesDensity5(kits);
             if (was < 16) upgradeCommandersElytralessMace(kits);
             if (was < 17) applyNullArmorProt3Ub3(kits);
+            if (was < 18) kits.set("kits.null_mace.offhand", "shield");
             giveBuffs(kits);
             return true;
         }
@@ -119,7 +120,7 @@ public final class KitMigration {
             kits.set("kits.null_shield.hotbar", shieldHotbar);
         }
         if (kits.contains("kits.null_mace")) {
-            kits.set("kits.null_mace.offhand", null);
+            kits.set("kits.null_mace.offhand", "shield");
             List<Object> maceHotbar = new ArrayList<>();
             maceHotbar.add(new java.util.LinkedHashMap<>(Map.of(
                     "material", "mace",

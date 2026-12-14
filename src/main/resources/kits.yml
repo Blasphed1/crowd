@@ -4,7 +4,7 @@
 # inventory: lists what is carried but never held. Potions need potion: strong_healing to heal.
 # Add a signed Mojang skin property under skin.texture and skin.signature to assign a custom skin.
 # Written by the plugin when it upgrades an older file; leave it be.
-kits-version: 17
+kits-version: 18
 default-kit: soldier
 pvp:
   team-a: team_a
@@ -396,6 +396,7 @@ kits:
       chestplate: {material: netherite_chestplate, enchants: {protection: 3, unbreaking: 3}}
       leggings: {material: netherite_leggings, enchants: {protection: 3, unbreaking: 3}}
       boots: {material: netherite_boots, enchants: {protection: 3, unbreaking: 3, feather_falling: 4}}
+    offhand: shield
     hotbar:
       - {material: mace, enchants: {density: 5}}
       - {material: wind_charge, amount: 64}
