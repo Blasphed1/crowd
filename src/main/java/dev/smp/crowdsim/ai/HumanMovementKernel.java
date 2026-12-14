@@ -37,8 +37,8 @@ public final class HumanMovementKernel {
     private static final double WIND_FROM = 3.5, WIND_TO = 9.0;
     private static final float WIND_LAUNCH = 0.95f, SMASH_FROM = 1.5f;
     private static final int WIND_RISE_TICKS = 5, WIND_LONGEST = 60, WIND_PAUSE_TICKS = 80;
-    private static final double ROCKET_FROM = 5.0, ROCKET_TO = 48.0, ROCKET_HEIGHT = 14.0;
-    private static final int ROCKET_CLIMB_TICKS = 30, ROCKET_LONGEST = 140, ROCKET_PAUSE_TICKS = 30;
+    private static final double ROCKET_FROM = 5.0, ROCKET_TO = 48.0, ROCKET_HEIGHT = 18.0;
+    private static final int ROCKET_CLIMB_TICKS = 22, ROCKET_LONGEST = 140, ROCKET_PAUSE_TICKS = 16;
     private static final int BUFF_THROW_TICKS = 6, BUFF_PAUSE_TICKS = 14;
     private static final double BUFF_WITHIN = 40.0;
     private static final double GUARD_LEASH = 18.0, GUARD_AT = 0.9;
@@ -1851,15 +1851,20 @@ public final class HumanMovementKernel {
 
         double vy, speed;
         if (climbing) {
-            vy = Math.min(0.85, Math.max(0.35, in.vy[actor] + 0.18));
-            speed = Math.min(0.65, flat * 0.25);
-        } else if (hasTarget && since < ROCKET_LONGEST && in.y[actor] >= foundTargetY - 1.5) {
-            vy = Math.max(-1.2, Math.min(-0.18, in.vy[actor] - 0.12));
-            double ticks = Math.max(1.0, (in.y[actor] - foundTargetY - 0.5) / Math.max(0.25, -vy));
-            speed = Math.min(1.45, flat / ticks);
+            vy = Math.min(1.50, Math.max(0.95, in.vy[actor] + 0.35));
+            speed = Math.min(0.95, flat * 0.35);
+        } else if (hasTarget && since < ROCKET_LONGEST) {
+            double aimDy = (foundTargetY + 0.4) - in.y[actor];
+            double totalDist = Math.max(0.1, Math.hypot(flat, aimDy));
+            double rocketSpeed = swapToMaceChest ? Math.min(1.65, Math.max(0.9, totalDist * 0.85)) : 1.75;
+            double targetVy = (aimDy / totalDist) * rocketSpeed;
+            if (in.y[actor] > foundTargetY + 1.0 && targetVy > -0.45) targetVy = -0.45;
+            double blend = in.vy[actor] > 0.0 ? 0.65 : 0.45;
+            vy = Math.max(-1.6, Math.min(1.5, in.vy[actor] + (targetVy - in.vy[actor]) * blend));
+            speed = Math.min(1.75, (flat / totalDist) * rocketSpeed);
         } else {
-            vy = Math.max(-0.35, in.vy[actor] - 0.08);
-            speed = Math.min(0.6, flat);
+            vy = Math.max(-0.55, in.vy[actor] - 0.12);
+            speed = Math.min(0.85, flat);
         }
         double mx = flat > 1.0e-6 ? dx / flat * speed : 0.0, mz = flat > 1.0e-6 ? dz / flat * speed : 0.0;
         TerrainCollision.fly(collision, in, out, actor, mx, mz, vy);

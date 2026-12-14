@@ -9,7 +9,7 @@ import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.file.YamlConfiguration;
 
 public final class KitMigration {
-    public static final int VERSION = 8, PROFILES = 5;    private static final Set<String> TAKEN_OUT = Set.of("end_crystal", "respawn_anchor", "glowstone", "crossbow");
+    public static final int VERSION = 9, PROFILES = 5;    private static final Set<String> TAKEN_OUT = Set.of("end_crystal", "respawn_anchor", "glowstone", "crossbow");
 
     private static final Map<String, String> WEAKER_TIERS = Map.of(
             "null_soldier", "ht4:20, lt3:30, ht3:30, lt2:15, ht2:4, lt1:1",
@@ -29,6 +29,7 @@ public final class KitMigration {
             if (was < 7 && !kits.contains("kits.creeper_commander") && bundled.contains("kits.creeper_commander"))
                 kits.set("kits.creeper_commander", bundled.getConfigurationSection("kits.creeper_commander"));
             if (was < 8) equipWraithFlameBow(kits);
+            if (was < 9) limitWraithSingleTotem(kits);
             giveBuffs(kits);
             return true;
         }
@@ -57,8 +58,24 @@ public final class KitMigration {
                 kits.set("kits." + name, bundled.getConfigurationSection("kits." + name));
         giveWraithsPotions(kits);
         equipWraithFlameBow(kits);
+        limitWraithSingleTotem(kits);
         giveBuffs(kits);
         return true;
+    }
+
+    private static void limitWraithSingleTotem(YamlConfiguration kits) {
+        kits.set("kits.wraith.offhand", "totem_of_undying");
+        for (String list : new String[] {"hotbar", "inventory"}) {
+            List<?> items = kits.getList("kits.wraith." + list);
+            if (items == null) continue;
+            List<Object> cleaned = new ArrayList<>(items.size());
+            for (Object item : items) {
+                String mat = item instanceof Map<?, ?> map ? String.valueOf(map.get("material"))
+                        : item instanceof ConfigurationSection s ? s.getString("material", "") : String.valueOf(item);
+                if (!"totem_of_undying".equals(mat)) cleaned.add(item);
+            }
+            kits.set("kits.wraith." + list, cleaned);
+        }
     }
 
     private static void equipWraithFlameBow(YamlConfiguration kits) {
