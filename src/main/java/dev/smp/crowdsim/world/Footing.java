@@ -21,6 +21,7 @@ public final class Footing {
         int blockX = (int) Math.floor(x + dirX * ahead), blockZ = (int) Math.floor(z + dirZ * ahead);
         int feet = (int) Math.floor(y + 0.1);
         if (world.chunk(blockX >> 4, blockZ >> 4) == null) return false;
+        if (dropsIntoVoid(world, blockX, feet, blockZ)) return false;
         if (world.getBlock(blockX, feet, blockZ) == CollisionKind.HAZARD) return false;
         if (world.isSolid(blockX, feet, blockZ)) {
             int curX = (int) Math.floor(x), curZ = (int) Math.floor(z);
@@ -38,6 +39,41 @@ public final class Footing {
                 return wading || wade && world.getBlock(blockX, feet - depth - 1, blockZ) == CollisionKind.SOLID;
             }
             if (kind == CollisionKind.SOLID) return true;
+        }
+        return false;
+    }
+
+    public static boolean dropsIntoVoid(CollisionWorldCache world, int bx, int feetY, int bz) {
+        if (world == null) return false;
+        BitPackedChunkCache chunk = world.chunk(bx >> 4, bz >> 4);
+        if (chunk == null) return false;
+        int localX = bx & 15, localZ = bz & 15;
+        int surface = chunk.heightAt(localX, localZ);
+        if (surface < chunk.minY()) return true;
+        if (surface < feetY) return false;
+        int startY = Math.min(feetY, chunk.maxYExclusive() - 1);
+        for (int y = startY; y >= chunk.minY(); y--) {
+            if (chunk.get(localX, y, localZ) == CollisionKind.SOLID) return false;
+        }
+        return true;
+    }
+
+    public static boolean nearVoidEdge(CollisionWorldCache world, double x, double y, double z) {
+        if (world == null) return false;
+        int feet = (int) Math.floor(y + 0.1);
+        int bx = (int) Math.floor(x), bz = (int) Math.floor(z);
+        if (dropsIntoVoid(world, bx, feet, bz)) return false;
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                if (dx == 0 && dz == 0) continue;
+                int nx = bx + dx, nz = bz + dz;
+                double cx = Math.max(nx, Math.min(x, nx + 1.0));
+                double cz = Math.max(nz, Math.min(z, nz + 1.0));
+                double distSq = (cx - x) * (cx - x) + (cz - z) * (cz - z);
+                if (distSq <= 1.15 * 1.15 && dropsIntoVoid(world, nx, feet, nz)) {
+                    return true;
+                }
+            }
         }
         return false;
     }

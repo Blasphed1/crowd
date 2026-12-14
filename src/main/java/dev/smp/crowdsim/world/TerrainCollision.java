@@ -76,6 +76,9 @@ public final class TerrainCollision {
             }
         }
 
+        boolean sneaking = ((in.flags[actor] | out.flags[actor]) & CrowdState.CROUCHING) != 0;
+        boolean supportedNow = sneaking && grounded && world != null
+                && findSupport(world, x, y, z, y - 0.65, y + 0.02) != Double.NEGATIVE_INFINITY;
         boolean blockedX = false;
         boolean blockedZ = false;
         double totalDx = desiredVx * frame;
@@ -96,6 +99,9 @@ public final class TerrainCollision {
                     } else {
                         blockedX = true;
                     }
+                } else if (supportedNow
+                        && findSupport(world, candidateX, y, z, y - 0.65, y + 0.02) == Double.NEGATIVE_INFINITY) {
+                    blockedX = true;
                 } else {
                     x = candidateX;
                 }
@@ -112,6 +118,9 @@ public final class TerrainCollision {
                     } else {
                         blockedZ = true;
                     }
+                } else if (supportedNow
+                        && findSupport(world, x, y, candidateZ, y - 0.65, y + 0.02) == Double.NEGATIVE_INFINITY) {
+                    blockedZ = true;
                 } else {
                     z = candidateZ;
                 }
