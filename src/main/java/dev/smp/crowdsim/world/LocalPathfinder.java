@@ -4,7 +4,7 @@ public final class LocalPathfinder {
     private static final int RADIUS = 12;
     private static final int SPAN = RADIUS * 2 + 1;
     private static final int CELLS = SPAN * SPAN;
-    private static final int MAX_EXPANSIONS = 280;
+    private static final int MAX_EXPANSIONS = 420;
     private static final int[] DX = {1, -1, 0, 0, 1, 1, -1, -1};
     private static final int[] DZ = {0, 0, 1, -1, 1, -1, 1, -1};
     private static final float[] STEP_COST = {1.0f, 1.0f, 1.0f, 1.0f, 1.414f, 1.414f, 1.414f, 1.414f};
@@ -81,20 +81,24 @@ public final class LocalPathfinder {
                 int nx = curX + stepX;
                 int nz = curZ + stepZ;
                 boolean diagonal = stepX != 0 && stepZ != 0;
-                int ny = stepHeight(world, curX, curY, curZ, nx, nz, wade, maxDrop, !diagonal);
+                int ny = stepHeight(world, curX, curY, curZ, nx, nz, wade, maxDrop, true);
                 if (ny == Integer.MIN_VALUE) continue;
 
                 if (diagonal) {
-                    int sideA = stepHeight(world, curX, curY, curZ, curX + stepX, curZ, wade, maxDrop, false);
-                    int sideB = stepHeight(world, curX, curY, curZ, curX, curZ + stepZ, wade, maxDrop, false);
-                    if (sideA == Integer.MIN_VALUE || sideB == Integer.MIN_VALUE
-                            || Math.abs(sideA - curY) > 1 || Math.abs(sideB - curY) > 1) {
+                    int clearY = Math.max(curY, ny);
+                    if (world.isSolid(curX + stepX, clearY, curZ) || world.isSolid(curX + stepX, clearY + 1, curZ)
+                            || world.isSolid(curX, clearY, curZ + stepZ) || world.isSolid(curX, clearY + 1, curZ + stepZ)) {
+                        continue;
+                    }
+                    int sideA = stepHeight(world, curX, curY, curZ, curX + stepX, curZ, wade, maxDrop, true);
+                    int sideB = stepHeight(world, curX, curY, curZ, curX, curZ + stepZ, wade, maxDrop, true);
+                    if (sideA == Integer.MIN_VALUE || sideB == Integer.MIN_VALUE) {
                         continue;
                     }
                 }
 
                 float moveCost = STEP_COST[dir];
-                if (ny > curY) moveCost += 0.45f;
+                if (ny > curY) moveCost += 0.18f;
                 else if (ny < curY) moveCost += (curY - ny) * 0.12f;
                 if (world.isFluid(nx, ny, nz)) moveCost += 1.6f;
 

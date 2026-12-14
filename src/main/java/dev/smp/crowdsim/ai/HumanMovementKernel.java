@@ -1677,7 +1677,7 @@ public final class HumanMovementKernel {
                 boolean needsPath = pathTicks == 0 && (wallAhead || Double.isNaN(turn) || Math.abs(turn) > 0.7
                         || in.stuckTicks[actor] >= 3
                         || (aware && foundTargetY > in.y[actor] + 1.0
-                        && !Footing.safe(collision, in.x[actor], in.y[actor], in.z[actor], dirX, dirZ, 1.2, aware, drop)));
+                        && turn != 0.0));
                 boolean pathFound = false;
                 if (needsPath && !drawing && !retreating) {
                     double navGoalX = hasCombatTarget && !toCover && !feinting && !regearing && !carting
@@ -1732,7 +1732,9 @@ public final class HumanMovementKernel {
             out.stuckTicks[actor] = 0;
         } else {
 
-            float alpha = redirected ? 1.0f : (float) (1.0 - Math.exp(-8.0 * dt));
+            boolean climbingJump = (in.flags[actor] & CrowdState.GROUNDED) == 0 && wanted > 0.4
+                    && canJumpOverLedge(collision, in.x[actor], in.y[actor], in.z[actor], (float) moveX, (float) moveZ);
+            float alpha = (redirected || climbingJump) ? 1.0f : (float) (1.0 - Math.exp(-8.0 * dt));
             float desiredVx = in.vx[actor] + ((float) moveX - in.vx[actor]) * alpha;
             float desiredVz = in.vz[actor] + ((float) moveZ - in.vz[actor]) * alpha;
             boolean nearVoid = (in.flags[actor] & CrowdState.GROUNDED) != 0 && collision != null
@@ -1750,9 +1752,11 @@ public final class HumanMovementKernel {
             }
             float steeringVx = desiredVx, steeringVz = desiredVz;
             boolean jumpRequested = !nearVoid && (in.flags[actor] & CrowdState.JUMP_REQUESTED) != 0;
+            float jumpLookVx = Math.hypot(steeringVx, steeringVz) >= 0.4 ? steeringVx : (float) moveX;
+            float jumpLookVz = Math.hypot(steeringVx, steeringVz) >= 0.4 ? steeringVz : (float) moveZ;
             if (!nearVoid && !jumpRequested && (in.flags[actor] & CrowdState.GROUNDED) != 0
                     && (out.flags[actor] & CrowdState.CROUCHING) == 0 && collision != null
-                    && shouldJumpAhead(collision, in.x[actor], in.y[actor], in.z[actor], steeringVx, steeringVz)) {
+                    && shouldJumpAhead(collision, in.x[actor], in.y[actor], in.z[actor], jumpLookVx, jumpLookVz)) {
                 jumpRequested = true;
             }
             TerrainCollision.move(collision, in, out, actor, desiredVx, desiredVz, dt, jumpRequested, false);
@@ -2335,7 +2339,7 @@ public final class HumanMovementKernel {
         if (speed < 0.4) return false;
         double dirX = vx / speed, dirZ = vz / speed;
         if (TerrainCollision.collidesBox(collision, x, y + 1.05, z)) return false;
-        for (double look = 0.45; look <= 0.90; look += 0.45) {
+        for (double look = 0.35; look <= 1.05; look += 0.35) {
             double ax = x + dirX * look, az = z + dirZ * look;
             if (TerrainCollision.collidesBox(collision, ax, y + 0.62, az)
                     && !TerrainCollision.collidesBox(collision, ax, y + 1.05, az)) {

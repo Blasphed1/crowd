@@ -82,13 +82,20 @@ public final class Footing {
         if (world == null) return false;
         int feet = (int) Math.floor(y + 0.1);
         int curX = (int) Math.floor(x), curZ = (int) Math.floor(z);
+        int steppedFeet = feet;
         for (double dist = 0.65; dist <= 1.25; dist += 0.55) {
             int bx = (int) Math.floor(x + dirX * dist);
             int bz = (int) Math.floor(z + dirZ * dist);
             if (world.chunk(bx >> 4, bz >> 4) == null) return true;
-            if (world.isSolid(bx, feet + 1, bz)) return true;
-            if (world.isSolid(bx, feet, bz) && (world.isSolid(bx, feet + 2, bz) || world.isSolid(curX, feet + 2, curZ))) {
-                return true;
+            if (world.isSolid(bx, steppedFeet + 1, bz)) return true;
+            if (world.isSolid(bx, steppedFeet, bz)) {
+                if (world.isSolid(bx, steppedFeet + 2, bz) || world.isSolid(curX, steppedFeet + 2, curZ)) {
+                    return true;
+                }
+                // Climbable 1-block step: check any further block ahead from the climbed level.
+                steppedFeet++;
+                curX = bx;
+                curZ = bz;
             }
         }
         return false;
@@ -102,8 +109,10 @@ public final class Footing {
         for (double turn : DETOURS) {
             double cos = Math.cos(turn), sin = Math.sin(turn);
             double tx = dirX * cos - dirZ * sin, tz = dirX * sin + dirZ * cos;
-            if (safe(world, x, y, z, tx, tz, 0.7, wade, maxDrop)
-                    && safe(world, x, y, z, tx, tz, LOOK_AHEAD, wade, maxDrop)) {
+            if (!safe(world, x, y, z, tx, tz, 0.7, wade, maxDrop)) continue;
+            int nearX = (int) Math.floor(x + tx * 0.7), nearZ = (int) Math.floor(z + tz * 0.7);
+            double nextY = world != null && world.isSolid(nearX, (int) Math.floor(y + 0.1), nearZ) ? y + 1.0 : y;
+            if (safe(world, x, nextY, z, tx, tz, LOOK_AHEAD, wade, maxDrop)) {
                 return turn;
             }
         }

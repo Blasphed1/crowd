@@ -160,12 +160,16 @@ public final class TerrainCollision {
             }
         }
 
+        boolean climbingLedgeX = blockedX && !grounded && world != null && Math.abs(desiredVx) > 0.01f
+                && !collides(world, x + Math.signum(desiredVx) * 0.25, floor(y) + 1.02, z);
+        boolean climbingLedgeZ = blockedZ && !grounded && world != null && Math.abs(desiredVz) > 0.01f
+                && !collides(world, x, floor(y) + 1.02, z + Math.signum(desiredVz) * 0.25);
         out.x[actor] = x;
         out.y[actor] = y;
         out.z[actor] = z;
-        out.vx[actor] = blockedX ? 0.0f : inWater ? desiredVx * 0.72f : desiredVx;
+        out.vx[actor] = (blockedX && !climbingLedgeX) ? 0.0f : inWater ? desiredVx * 0.72f : desiredVx;
         out.vy[actor] = (float) (verticalVelocity / 20.0);
-        out.vz[actor] = blockedZ ? 0.0f : inWater ? desiredVz * 0.72f : desiredVz;
+        out.vz[actor] = (blockedZ && !climbingLedgeZ) ? 0.0f : inWater ? desiredVz * 0.72f : desiredVz;
         if (grounded) {
             out.flags[actor] |= CrowdState.GROUNDED;
         } else {
