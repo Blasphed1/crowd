@@ -183,6 +183,8 @@ public final class NpcDamage {
         state.resistanceAmplifier[slot] = 0;
         state.shieldDisabledTicks[slot] = 0;
         state.cloudCooldown[slot] = 0;
+        state.pathTicks[slot] = 0;
+        state.stuckTicks[slot] = 0;
         state.damageEvents[slot] = 0;
         state.damageKind[slot] = 0;
         state.attackerSlot[slot] = -1;

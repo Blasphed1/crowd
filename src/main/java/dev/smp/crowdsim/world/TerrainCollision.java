@@ -7,7 +7,7 @@ public final class TerrainCollision {
     private static final double EPSILON = 1.0e-7;
     private static final double STEP_HEIGHT = 0.6;
     private static final double GRAVITY = 32.0;
-    private static final double JUMP_SPEED = 8.6;
+    private static final double JUMP_SPEED = 8.4;
     private static final double CLIMB_SPEED = 6.0;
     private static final double TERMINAL_SPEED = 40.0;
     private static final double MAX_SUBSTEP = 0.15;
@@ -37,23 +37,28 @@ public final class TerrainCollision {
             verticalVelocity = 0.0;
         }
         double jumpSpeed = JUMP_SPEED + (in.jumpBoostTicks[actor] > 0 ? 2.0 * (in.jumpBoostAmplifier[actor] + 1) : 0.0);
-        if (jumpRequested && grounded && !collides(world, x, y + 0.01 + jumpSpeed * frame, z)) {
+        boolean jumped = false;
+        if (jumpRequested && grounded && (world == null || !collides(world, x, y + 0.05, z))) {
             verticalVelocity = jumpSpeed;
             grounded = false;
+            jumped = true;
         }
-        if (!grounded && inWater) {
+        if (inWater) {
             verticalVelocity = Math.min(2.4, verticalVelocity + 5.0 * frame);
-        } else if (!grounded) {
-            if (in.slowFallingTicks[actor] > 0 && verticalVelocity <= 0.0) {
-                verticalVelocity = Math.max(-2.5, verticalVelocity - (GRAVITY * 0.25) * frame);
-            } else {
-                verticalVelocity = Math.max(-TERMINAL_SPEED, verticalVelocity - GRAVITY * frame);
-            }
+            grounded = false;
         }
 
         if (verticalVelocity > 0.0) {
             double nextY = y + verticalVelocity * frame;
             if (world != null && collides(world, x, nextY, z)) {
+                double ceilingY = y;
+                int ySteps = Math.max(1, (int) Math.ceil((nextY - y) / MAX_SUBSTEP));
+                double stepY = (nextY - y) / ySteps;
+                for (int step = 0; step < ySteps; step++) {
+                    if (!collides(world, x, ceilingY + stepY, z)) ceilingY += stepY;
+                    else break;
+                }
+                y = ceilingY;
                 verticalVelocity = 0.0;
             } else {
                 y = nextY;
@@ -117,6 +122,19 @@ public final class TerrainCollision {
             } else {
                 y = nextY;
                 grounded = false;
+            }
+        } else if (grounded && !jumped) {
+            if (findSupport(world, x, y, z, y - 0.08, y + 0.02) == Double.NEGATIVE_INFINITY) {
+                grounded = false;
+            }
+        }
+
+        if (!grounded && !inWater) {
+            double airDrag = Math.pow(0.98, frame * 20.0);
+            if (in.slowFallingTicks[actor] > 0 && verticalVelocity <= 0.0) {
+                verticalVelocity = Math.max(-2.5, (verticalVelocity - (GRAVITY * 0.25) * frame) * airDrag);
+            } else {
+                verticalVelocity = Math.max(-TERMINAL_SPEED, (verticalVelocity - GRAVITY * frame) * airDrag);
             }
         }
 

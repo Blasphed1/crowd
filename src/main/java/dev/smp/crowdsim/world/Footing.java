@@ -4,20 +4,31 @@ import dev.smp.crowdsim.ai.Perception;
 public final class Footing {
     private static final double LOOK_AHEAD = 1.2;
     public static final int SAFE_DROP = 4;
-    public static final int CHASE_DROP = 12;    private static final double[] DETOURS = {0.0, Math.PI / 3, -Math.PI / 3, Math.PI * 0.6, -Math.PI * 0.6};
+    public static final int CHASE_DROP = 12;
+    private static final double[] DETOURS = {0.0, Math.PI / 6, -Math.PI / 6, Math.PI / 3, -Math.PI / 3,
+            Math.PI * 0.55, -Math.PI * 0.55, Math.PI * 0.78, -Math.PI * 0.78};
     private static final double[] COVER_TURNS = {0.0, Math.PI / 4, -Math.PI / 4, Math.PI / 2, -Math.PI / 2,
             Math.PI * 0.75, -Math.PI * 0.75};
     private static final double COVER_DISTANCE = 3.5;
 
     private Footing() { }
 
-    public static boolean safe(CollisionWorldCache world, double x, double y, double z, double dirX, double dirZ, double ahead, boolean wade) {        return safe(world, x, y, z, dirX, dirZ, ahead, wade, SAFE_DROP);
+    public static boolean safe(CollisionWorldCache world, double x, double y, double z, double dirX, double dirZ, double ahead, boolean wade) {
+        return safe(world, x, y, z, dirX, dirZ, ahead, wade, SAFE_DROP);
     }
 
-    public static boolean safe(CollisionWorldCache world, double x, double y, double z, double dirX, double dirZ, double ahead, boolean wade, int maxDrop) {        int blockX = (int) Math.floor(x + dirX * ahead), blockZ = (int) Math.floor(z + dirZ * ahead);
+    public static boolean safe(CollisionWorldCache world, double x, double y, double z, double dirX, double dirZ, double ahead, boolean wade, int maxDrop) {
+        int blockX = (int) Math.floor(x + dirX * ahead), blockZ = (int) Math.floor(z + dirZ * ahead);
         int feet = (int) Math.floor(y + 0.1);
         if (world.chunk(blockX >> 4, blockZ >> 4) == null) return false;
-        if (world.isSolid(blockX, feet, blockZ)) return true;
+        if (world.getBlock(blockX, feet, blockZ) == CollisionKind.HAZARD) return false;
+        if (world.isSolid(blockX, feet, blockZ)) {
+            int curX = (int) Math.floor(x), curZ = (int) Math.floor(z);
+            return !world.isSolid(blockX, feet + 1, blockZ)
+                    && !world.isSolid(blockX, feet + 2, blockZ)
+                    && !world.isSolid(curX, feet + 2, curZ);
+        }
+        if (world.isSolid(blockX, feet + 1, blockZ)) return false;
         boolean wading = world.isFluid((int) Math.floor(x), feet, (int) Math.floor(z));
         for (int depth = 0; depth <= maxDrop; depth++) {
             CollisionKind kind = world.getBlock(blockX, feet - depth, blockZ);
@@ -31,13 +42,32 @@ public final class Footing {
         return false;
     }
 
+    public static boolean isWallAhead(CollisionWorldCache world, double x, double y, double z, double dirX, double dirZ) {
+        if (world == null) return false;
+        int feet = (int) Math.floor(y + 0.1);
+        int curX = (int) Math.floor(x), curZ = (int) Math.floor(z);
+        for (double dist = 0.65; dist <= 1.25; dist += 0.55) {
+            int bx = (int) Math.floor(x + dirX * dist);
+            int bz = (int) Math.floor(z + dirZ * dist);
+            if (world.chunk(bx >> 4, bz >> 4) == null) return true;
+            if (world.isSolid(bx, feet + 1, bz)) return true;
+            if (world.isSolid(bx, feet, bz) && (world.isSolid(bx, feet + 2, bz) || world.isSolid(curX, feet + 2, curZ))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     public static double detour(CollisionWorldCache world, double x, double y, double z, double dirX, double dirZ,                         boolean wade) {
         return detour(world, x, y, z, dirX, dirZ, wade, SAFE_DROP);
     }
 
-    public static double detour(CollisionWorldCache world, double x, double y, double z, double dirX, double dirZ, boolean wade, int maxDrop) {        for (double turn : DETOURS) {
+    public static double detour(CollisionWorldCache world, double x, double y, double z, double dirX, double dirZ, boolean wade, int maxDrop) {
+        for (double turn : DETOURS) {
             double cos = Math.cos(turn), sin = Math.sin(turn);
-            if (safe(world, x, y, z, dirX * cos - dirZ * sin, dirX * sin + dirZ * cos, LOOK_AHEAD, wade, maxDrop)) {
+            double tx = dirX * cos - dirZ * sin, tz = dirX * sin + dirZ * cos;
+            if (safe(world, x, y, z, tx, tz, 0.7, wade, maxDrop)
+                    && safe(world, x, y, z, tx, tz, LOOK_AHEAD, wade, maxDrop)) {
                 return turn;
             }
         }

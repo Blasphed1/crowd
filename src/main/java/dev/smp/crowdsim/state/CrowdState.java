@@ -279,6 +279,8 @@ public final class CrowdState {
     public final byte[] freezeImmune;
     public final byte[] fireProtectionLevel;
     public final byte[] respirationLevel;
+    public final float[] pathGoalX, pathGoalY, pathGoalZ;
+    public final byte[] pathTicks, stuckTicks;
 
     public CrowdState(int capacity) {
         if (capacity <= 0) {
@@ -525,6 +527,11 @@ public final class CrowdState {
         freezeImmune = new byte[paddedCapacity];
         fireProtectionLevel = new byte[paddedCapacity];
         respirationLevel = new byte[paddedCapacity];
+        pathGoalX = new float[paddedCapacity];
+        pathGoalY = new float[paddedCapacity];
+        pathGoalZ = new float[paddedCapacity];
+        pathTicks = new byte[paddedCapacity];
+        stuckTicks = new byte[paddedCapacity];
         Arrays.fill(attackerSlot, -1);
         Arrays.fill(airSupply, 300);
     }
@@ -769,6 +776,11 @@ public final class CrowdState {
         System.arraycopy(source.freezeImmune, 0, freezeImmune, 0, used);
         System.arraycopy(source.fireProtectionLevel, 0, fireProtectionLevel, 0, used);
         System.arraycopy(source.respirationLevel, 0, respirationLevel, 0, used);
+        System.arraycopy(source.pathGoalX, 0, pathGoalX, 0, used);
+        System.arraycopy(source.pathGoalY, 0, pathGoalY, 0, used);
+        System.arraycopy(source.pathGoalZ, 0, pathGoalZ, 0, used);
+        System.arraycopy(source.pathTicks, 0, pathTicks, 0, used);
+        System.arraycopy(source.stuckTicks, 0, stuckTicks, 0, used);
     }
 
     public static float wrapDegrees(float degrees) {

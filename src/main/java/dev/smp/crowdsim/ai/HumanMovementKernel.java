@@ -11,6 +11,7 @@ import dev.smp.crowdsim.state.CrowdState;
 import dev.smp.crowdsim.combat.DamageKind;
 import dev.smp.crowdsim.world.DigPlan;
 import dev.smp.crowdsim.world.Footing;
+import dev.smp.crowdsim.world.LocalPathfinder;
 import dev.smp.crowdsim.state.GenomeTraits;
 import dev.smp.crowdsim.state.Habits;
 import dev.smp.crowdsim.kit.ItemKinds;
@@ -1332,22 +1333,78 @@ public final class HumanMovementKernel {
 
         boolean redirected = false;
         double wanted = Math.sqrt(moveX * moveX + moveZ * moveZ);
-        if (collision != null && wanted > 0.1 && in.knockbackTicks[actor] == 0
-                && (in.flags[actor] & CrowdState.GROUNDED) != 0) {
+        int pathTicks = in.pathTicks[actor];
+        if (pathTicks > 0) {
+            double wdx = in.pathGoalX[actor] - in.x[actor];
+            double wdz = in.pathGoalZ[actor] - in.z[actor];
+            if (wdx * wdx + wdz * wdz < 0.55) {
+                pathTicks = 0;
+            } else {
+                pathTicks--;
+            }
+        } else if (pathTicks < 0) {
+            pathTicks++;
+        }
+        out.pathTicks[actor] = (byte) pathTicks;
 
-            int drop = aware && foundTargetY < in.y[actor] - 2.0 && in.health[actor] > 10.0f
-                    ? Footing.CHASE_DROP : Footing.SAFE_DROP;
-            double turn = Footing.detour(collision, in.x[actor], in.y[actor], in.z[actor],
-                    moveX / wanted, moveZ / wanted, aware, drop);
-            if (Double.isNaN(turn)) {
-                moveX = moveZ = 0.0;
-                redirected = true;
-            } else if (turn != 0.0) {
-                double cos = Math.cos(turn), sin = Math.sin(turn);
-                double turnedX = moveX * cos - moveZ * sin;
-                moveZ = moveX * sin + moveZ * cos;
-                moveX = turnedX;
-                redirected = true;
+        int drop = aware && foundTargetY < in.y[actor] - 2.0 && in.health[actor] > 10.0f
+                ? Footing.CHASE_DROP : Footing.SAFE_DROP;
+        if (collision != null && wanted > 0.1 && in.knockbackTicks[actor] == 0) {
+            if (pathTicks > 0 && !drawing && !retreating) {
+                double wx = in.pathGoalX[actor] - in.x[actor];
+                double wz = in.pathGoalZ[actor] - in.z[actor];
+                double wLen = Math.hypot(wx, wz);
+                if (wLen > 1.0e-4) {
+                    moveX = wx / wLen * wanted;
+                    moveZ = wz / wLen * wanted;
+                }
+            } else if ((in.flags[actor] & CrowdState.GROUNDED) != 0 || in.stuckTicks[actor] >= 3) {
+                double dirX = moveX / wanted, dirZ = moveZ / wanted;
+                boolean wallAhead = Footing.isWallAhead(collision, in.x[actor], in.y[actor], in.z[actor], dirX, dirZ);
+                double turn = Footing.detour(collision, in.x[actor], in.y[actor], in.z[actor],
+                        dirX, dirZ, aware, drop);
+                boolean needsPath = pathTicks == 0 && (wallAhead || Double.isNaN(turn) || Math.abs(turn) > 0.7
+                        || in.stuckTicks[actor] >= 3
+                        || (aware && foundTargetY > in.y[actor] + 1.0
+                        && !Footing.safe(collision, in.x[actor], in.y[actor], in.z[actor], dirX, dirZ, 1.2, aware, drop)));
+                boolean pathFound = false;
+                if (needsPath && !drawing && !retreating) {
+                    double navGoalX = hasCombatTarget && !toCover && !feinting && !regearing && !carting
+                            ? foundTargetX : (regearing && atStation ? regearX : in.x[actor] + dirX * 10.0);
+                    double navGoalY = hasCombatTarget && !toCover && !feinting && !regearing && !carting
+                            ? foundTargetY : in.y[actor];
+                    double navGoalZ = hasCombatTarget && !toCover && !feinting && !regearing && !carting
+                            ? foundTargetZ : (regearing && atStation ? regearZ : in.z[actor] + dirZ * 10.0);
+                    double[] wp = new double[3];
+                    if (LocalPathfinder.findNextStep(collision, in.x[actor], in.y[actor], in.z[actor],
+                            navGoalX, navGoalY, navGoalZ, aware, drop, wp)) {
+                        out.pathGoalX[actor] = (float) wp[0];
+                        out.pathGoalY[actor] = (float) wp[1];
+                        out.pathGoalZ[actor] = (float) wp[2];
+                        out.pathTicks[actor] = 10;
+                        double wx = wp[0] - in.x[actor], wz = wp[2] - in.z[actor];
+                        double wLen = Math.hypot(wx, wz);
+                        if (wLen > 1.0e-4) {
+                            moveX = wx / wLen * wanted;
+                            moveZ = wz / wLen * wanted;
+                        }
+                        pathFound = true;
+                    } else {
+                        out.pathTicks[actor] = -8;
+                    }
+                }
+                if (!pathFound) {
+                    if (Double.isNaN(turn)) {
+                        moveX = moveZ = 0.0;
+                        redirected = true;
+                    } else if (turn != 0.0) {
+                        double cos = Math.cos(turn), sin = Math.sin(turn);
+                        double turnedX = moveX * cos - moveZ * sin;
+                        moveZ = moveX * sin + moveZ * cos;
+                        moveX = turnedX;
+                        redirected = true;
+                    }
+                }
             }
             if (redirected) out.flags[actor] &= ~CrowdState.SPRINTING;
             if (redirected && wanderActor && !aware) out.wanderDecisionTicks[actor] = 0;
@@ -1355,11 +1412,13 @@ public final class HumanMovementKernel {
 
         if (collision != null && collision.chunk(floorBlock(in.x[actor]) >> 4, floorBlock(in.z[actor]) >> 4) == null) {
             out.fallDistance[actor] = 0.0f;
+            out.stuckTicks[actor] = 0;
         } else if (in.knockbackTicks[actor] > 0) {
             double inputLength = Math.sqrt(moveX * moveX + moveZ * moveZ);
             double inputX = inputLength > 1.0e-6 && movementSpeed > 0.0 ? moveX / inputLength : 0.0;
             double inputZ = inputLength > 1.0e-6 && movementSpeed > 0.0 ? moveZ / inputLength : 0.0;
             fly(collision, in, out, actor, inputX, inputZ, kept);
+            out.stuckTicks[actor] = 0;
         } else {
 
             float alpha = redirected ? 1.0f : (float) (1.0 - Math.exp(-8.0 * dt));
@@ -1367,15 +1426,25 @@ public final class HumanMovementKernel {
             float desiredVz = in.vz[actor] + ((float) moveZ - in.vz[actor]) * alpha;
             float steeringVx = desiredVx, steeringVz = desiredVz;
             boolean jumpRequested = (in.flags[actor] & CrowdState.JUMP_REQUESTED) != 0;
+            if (!jumpRequested && (in.flags[actor] & CrowdState.GROUNDED) != 0
+                    && (out.flags[actor] & CrowdState.CROUCHING) == 0 && collision != null
+                    && shouldJumpAhead(collision, in.x[actor], in.y[actor], in.z[actor], steeringVx, steeringVz)) {
+                jumpRequested = true;
+            }
             TerrainCollision.move(collision, in, out, actor, desiredVx, desiredVz, dt, jumpRequested, false);
 
             boolean horizBlocked = (Math.abs(steeringVx) > 0.4f && out.vx[actor] == 0.0f)
                     || (Math.abs(steeringVz) > 0.4f && out.vz[actor] == 0.0f);
+            double movedHoriz = Math.hypot(out.x[actor] - in.x[actor], out.z[actor] - in.z[actor]);
+            boolean makingProgress = wanted <= 0.5 || (!horizBlocked && movedHoriz >= 0.04);
+            out.stuckTicks[actor] = makingProgress ? 0 : (byte) Math.min(100, in.stuckTicks[actor] + 1);
+
             boolean canJumpLedge = horizBlocked && canJumpOverLedge(collision, out.x[actor], out.y[actor], out.z[actor],
                     steeringVx, steeringVz);
             boolean stopped = aware && noSlowdown && horizBlocked && !canJumpLedge;
             int feetX = floorBlock(out.x[actor]), feetY = floorBlock(out.y[actor]), feetZ = floorBlock(out.z[actor]);
-            boolean canPillarUp = stopped && foundTargetY > in.y[actor] + 1.4 && collision != null
+            boolean canPillarUp = stopped && out.stuckTicks[actor] >= 10 && out.pathTicks[actor] < 0
+                    && foundTargetY > in.y[actor] + 1.4 && collision != null
                     && collision.isSolid(feetX, feetY - 1, feetZ)
                     && !collision.isSolid(feetX, feetY + 2, feetZ)
                     && in.blocksUsed[actor] < allowance(in, actor, Byte.MAX_VALUE, in.blocksCarried);
@@ -1694,12 +1763,29 @@ public final class HumanMovementKernel {
         return false;
     }
 
+    private static boolean shouldJumpAhead(CollisionWorldCache collision, double x, double y, double z,
+                                           float vx, float vz) {
+        if (collision == null) return false;
+        double speed = Math.hypot(vx, vz);
+        if (speed < 0.4) return false;
+        double dirX = vx / speed, dirZ = vz / speed;
+        if (TerrainCollision.collidesBox(collision, x, y + 1.05, z)) return false;
+        for (double look = 0.45; look <= 0.90; look += 0.45) {
+            double ax = x + dirX * look, az = z + dirZ * look;
+            if (TerrainCollision.collidesBox(collision, ax, y + 0.62, az)
+                    && !TerrainCollision.collidesBox(collision, ax, y + 1.05, az)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private static boolean canJumpOverLedge(CollisionWorldCache collision, double x, double y, double z,
                                             float vx, float vz) {
         if (collision == null) return false;
         double speed = Math.hypot(vx, vz);
         if (speed < 0.2) return false;
-        double stepY = Math.floor(y + 0.05) + 1.05;
+        double stepY = y + 1.05;
         return !TerrainCollision.collidesBox(collision, x, stepY, z)
                 && !TerrainCollision.collidesBox(collision, x + vx / speed * 0.55, stepY, z + vz / speed * 0.55);
     }
