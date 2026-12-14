@@ -4,7 +4,7 @@
 # inventory: lists what is carried but never held. Potions need potion: strong_healing to heal.
 # Add a signed Mojang skin property under skin.texture and skin.signature to assign a custom skin.
 # Written by the plugin when it upgrades an older file; leave it be.
-kits-version: 7
+kits-version: 16
 default-kit: soldier
 pvp:
   team-a: team_a
@@ -196,10 +196,10 @@ kits:
   null_soldier:
     weight: 0
     armor:
-      helmet: {material: netherite_helmet, enchants: {protection: 3}}
-      chestplate: {material: netherite_chestplate, enchants: {protection: 3}}
-      leggings: {material: netherite_leggings, enchants: {protection: 3}}
-      boots: {material: netherite_boots, enchants: {protection: 3, feather_falling: 4}}
+      helmet: {material: netherite_helmet, enchants: {protection: 3, unbreaking: 3}}
+      chestplate: {material: netherite_chestplate, enchants: {protection: 3, unbreaking: 3}}
+      leggings: {material: netherite_leggings, enchants: {protection: 3, unbreaking: 3}}
+      boots: {material: netherite_boots, enchants: {protection: 3, unbreaking: 3, feather_falling: 4}}
     offhand: totem_of_undying
     hotbar:
       - {material: netherite_sword, enchants: {sharpness: 3}}
@@ -218,17 +218,17 @@ kits:
   null_shield:
     weight: 0
     armor:
-      helmet: {material: netherite_helmet, enchants: {protection: 3}}
-      chestplate: {material: netherite_chestplate, enchants: {protection: 3}}
-      leggings: {material: netherite_leggings, enchants: {protection: 3}}
-      boots: {material: netherite_boots, enchants: {protection: 3, feather_falling: 4}}
+      helmet: {material: netherite_helmet, enchants: {protection: 3, unbreaking: 3}}
+      chestplate: {material: netherite_chestplate, enchants: {protection: 3, unbreaking: 3}}
+      leggings: {material: netherite_leggings, enchants: {protection: 3, unbreaking: 3}}
+      boots: {material: netherite_boots, enchants: {protection: 3, unbreaking: 3, feather_falling: 4}}
     offhand: totem_of_undying
     hotbar:
+      - shield
       - {material: netherite_sword, enchants: {sharpness: 3}}
       - {material: netherite_axe, enchants: {sharpness: 3}}
       - {material: golden_apple, amount: 64}
       - {material: ender_pearl, amount: 4}
-      - shield
     inventory:
       - elytra
       - {material: firework_rocket, amount: 64}
@@ -241,21 +241,22 @@ kits:
   null_commander:
     weight: 0
     armor:
-      helmet: {material: netherite_helmet, enchants: {protection: 3}}
-      chestplate: {material: netherite_chestplate, enchants: {protection: 3}}
-      leggings: {material: netherite_leggings, enchants: {protection: 3}}
-      boots: {material: netherite_boots, enchants: {protection: 3, feather_falling: 4}}
+      helmet: {material: netherite_helmet, enchants: {protection: 3, unbreaking: 3}}
+      chestplate: {material: netherite_chestplate, enchants: {protection: 3, unbreaking: 3}}
+      leggings: {material: netherite_leggings, enchants: {protection: 3, unbreaking: 3}}
+      boots: {material: netherite_boots, enchants: {protection: 3, unbreaking: 3, feather_falling: 4}}
     offhand: totem_of_undying
     hotbar:
-      - {material: netherite_sword, enchants: {sharpness: 4}}
-      - {material: netherite_axe, enchants: {sharpness: 4}}
+      - {material: mace, enchants: {density: 5, wind_burst: 1}}
+      - {material: wind_charge, amount: 64}
+      - {material: netherite_sword, enchants: {sharpness: 5}}
+      - {material: netherite_axe, enchants: {sharpness: 5}}
       - {material: golden_apple, amount: 64}
       - {material: ender_pearl, amount: 8}
       - {material: cobweb, amount: 8}
       - water_bucket
+      - shield
     inventory:
-      - elytra
-      - {material: firework_rocket, amount: 64}
       - {material: cobblestone, amount: 64}
       - {material: splash_potion, potion: strong_strength}
       - {material: splash_potion, potion: strong_strength}
@@ -391,16 +392,15 @@ kits:
   null_mace:
     weight: 0
     armor:
-      helmet: {material: netherite_helmet, enchants: {protection: 4}}
-      chestplate: {material: netherite_chestplate, enchants: {protection: 4}}
-      leggings: {material: netherite_leggings, enchants: {protection: 4}}
-      boots: {material: netherite_boots, enchants: {protection: 4, feather_falling: 4}}
-    offhand: totem_of_undying
+      helmet: {material: netherite_helmet, enchants: {protection: 3, unbreaking: 3}}
+      chestplate: {material: netherite_chestplate, enchants: {protection: 3, unbreaking: 3}}
+      leggings: {material: netherite_leggings, enchants: {protection: 3, unbreaking: 3}}
+      boots: {material: netherite_boots, enchants: {protection: 3, unbreaking: 3, feather_falling: 4}}
     hotbar:
-      - {material: netherite_sword, enchants: {sharpness: 5}}
-      - {material: netherite_axe, enchants: {sharpness: 5}}
       - {material: mace, enchants: {density: 5}}
       - {material: wind_charge, amount: 64}
+      - {material: netherite_sword, enchants: {sharpness: 5}}
+      - {material: netherite_axe, enchants: {sharpness: 5}}
       - {material: golden_apple, amount: 64}
       - {material: ender_pearl, amount: 16}
     inventory:
@@ -412,10 +412,10 @@ kits:
   null_spear:
     weight: 0
     armor:
-      helmet: {material: netherite_helmet, enchants: {protection: 4}}
-      chestplate: {material: netherite_chestplate, enchants: {protection: 4}}
-      leggings: {material: netherite_leggings, enchants: {protection: 4}}
-      boots: {material: netherite_boots, enchants: {protection: 4, feather_falling: 4}}
+      helmet: {material: netherite_helmet, enchants: {protection: 3, unbreaking: 3}}
+      chestplate: {material: netherite_chestplate, enchants: {protection: 3, unbreaking: 3}}
+      leggings: {material: netherite_leggings, enchants: {protection: 3, unbreaking: 3}}
+      boots: {material: netherite_boots, enchants: {protection: 3, unbreaking: 3, feather_falling: 4}}
     offhand: totem_of_undying
     hotbar:
       - {material: netherite_sword, enchants: {sharpness: 5}}

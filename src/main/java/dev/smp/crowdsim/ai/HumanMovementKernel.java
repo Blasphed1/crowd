@@ -959,7 +959,63 @@ public final class HumanMovementKernel {
             }
         }
 
-        out.windTimer[actor] = 0;
+        int windSlot = pvpActor ? findItemKind(in, actor, ItemKinds.WIND_CHARGE) : -1;
+        boolean windMacer = pvpActor && maceAvailable >= 0 && windSlot >= 0
+                && in.windCarried[actor] > 0 && in.rocketsCarried[actor] <= 0;
+        boolean windLaunching = false;
+        boolean windMaceDiving = false;
+        boolean targetWebbed = hasCombatTarget && foundTargetSlot >= 0
+                && (in.flags[foundTargetSlot] & CrowdState.IN_COBWEB) != 0;
+        if (windMacer) {
+            int wt = in.windTimer[actor];
+            if (wt < 0) {
+                wt = (targetWebbed && wt < -6) ? -1 : wt + 1;
+                out.windTimer[actor] = wt;
+            } else if (wt >= 1 && wt < 10) {
+                if (blockingMace || blockingCart || potting || buffing || healing || !hasCombatTarget
+                        || (in.flags[actor] & CrowdState.IN_COBWEB) != 0) {
+                    out.windTimer[actor] = -20;
+                } else {
+                    if (wt == 1 && (in.flags[actor] & CrowdState.GROUNDED) != 0) {
+                        out.flags[actor] |= CrowdState.JUMP_REQUESTED;
+                    }
+                    if ((wt >= 2 && in.pitch[actor] >= 58.0f) || wt >= 4) {
+                        out.windUsed[actor]++;
+                        out.damageEvents[actor] |= NpcDamage.EVENT_WIND_THROW;
+                        out.flags[actor] |= CrowdState.ANIMATE_INTENT;
+                        out.windTimer[actor] = 10;
+                        windMaceDiving = true;
+                    } else {
+                        out.windTimer[actor] = wt + 1;
+                        windLaunching = true;
+                    }
+                }
+            } else if (wt >= 10) {
+                boolean groundedNow = (in.flags[actor] & CrowdState.GROUNDED) != 0;
+                if ((in.flags[actor] & CrowdState.IN_COBWEB) != 0 || wt >= 80
+                        || (wt >= 16 && groundedNow && in.vy[actor] <= 0.05f)) {
+                    out.windTimer[actor] = targetWebbed
+                            ? -12 : -(36 + Math.floorMod(in.entityId[actor] + (int) tick, 25));
+                } else {
+                    out.windTimer[actor] = wt + 1;
+                    windMaceDiving = true;
+                }
+            } else if (sharpFighting && hasCombatTarget && !potting && !buffing && !healing
+                    && !blockingCart && !blockingMace && !carting && !crystalling
+                    && (in.flags[actor] & CrowdState.GROUNDED) != 0
+                    && (in.flags[actor] & CrowdState.IN_COBWEB) == 0
+                    && in.windUsed[actor] < allowance(in, actor, Byte.MAX_VALUE, in.windCarried)
+                    && apart <= 11.0 && in.health[actor] > 5.0f
+                    && openAbove(collisionFor(in, actor, collisionWorlds), in.x[actor], in.y[actor], in.z[actor])) {
+                windLaunching = true;
+                out.windTimer[actor] = 1;
+                out.flags[actor] |= CrowdState.JUMP_REQUESTED;
+            } else {
+                out.windTimer[actor] = 0;
+            }
+        } else {
+            out.windTimer[actor] = 0;
+        }
         out.pearlTimer[actor] = 0;
         int maceSlot = maceAvailable;
         if (pvpActor && wraithActor) {
@@ -1130,9 +1186,23 @@ public final class HumanMovementKernel {
             draw = 0;
         }
         int shieldSlot = findItemKind(in, actor, ItemKinds.SHIELD);
-        if ((blockingMace || blockingCart) && shieldSlot >= 0) {
+        boolean canShield = in.hasShield[actor] != 0 && in.shieldDisabledTicks[actor] == 0;
+        boolean shieldingArrows = hasCombatTarget && canShield && targetDrawingBow && apart > reach
+                && !potting && !buffing && !healing && !carting && !windLaunching;
+        boolean approachShield = hasCombatTarget && canShield && in.hasShield[actor] == 2 && shieldSlot == 0
+                && apart > reach + 0.4 && apart <= 14.0 && !pressing
+                && !potting && !buffing && !healing && !carting && !windLaunching && !windMaceDiving
+                && out.attackCooldown[actor] == 0;
+        boolean tapShield = hasCombatTarget && canShield && !pressing && !potting && !buffing && !healing
+                && !carting && !windLaunching && !windMaceDiving
+                && FighterBrain.raisesShield(out, actor, apart, reach, tick)
+                && FighterBrain.canBlock(out, actor);
+        boolean combatShield = shieldingArrows || approachShield || tapShield;
+        if ((blockingMace || blockingCart || combatShield) && shieldSlot >= 0) {
             desiredSlot = shieldSlot;
             draw = 0;
+        } else if (!hasCombatTarget && in.hasShield[actor] == 2 && shieldSlot == 0 && !healing && !potting && !buffing) {
+            desiredSlot = shieldSlot;
         }
         int cartAge = carting ? CART_TICKS - Math.max(0, out.cartTimer[actor]) : -1;
         boolean cartDrawingBow = carting && in.flameBow[actor] != 0 && cartAge <= CART_BOW_DRAW_AGE && bowSlot >= 0;
@@ -1149,11 +1219,21 @@ public final class HumanMovementKernel {
         } else if (crystalling) {
             desiredSlot = held;
         }
+        if (windLaunching && windSlot >= 0 && !blockingMace && !blockingCart && !potting && !buffing && !healing) {
+            desiredSlot = windSlot;
+            draw = 0;
+        } else if (windMaceDiving && maceSlot >= 0 && !blockingMace && !blockingCart && !potting && !buffing && !healing) {
+            int axeSlotCheck = findItemKind(in, actor, ItemKinds.AXE);
+            if (!(targetIsBlocking && axeSlotCheck >= 0 && desiredSlot == axeSlotCheck)) {
+                desiredSlot = maceSlot;
+                draw = 0;
+            }
+        }
         if (diving) {
             desiredSlot = maceSlot;
             draw = 0;
         }
-        if (held != desiredSlot && (hasCombatTarget || healing || throwing || drawing || blockingMace || blockingCart || carting)
+        if (held != desiredSlot && (hasCombatTarget || healing || throwing || drawing || blockingMace || blockingCart || combatShield || carting || windLaunching || windMaceDiving)
                 && !potting && !buffing) {
             out.hotbarSlot[actor] = (byte) desiredSlot;
             out.dirtyEquipmentMask[actor] |= 1;
@@ -1168,7 +1248,6 @@ public final class HumanMovementKernel {
             out.attackDamage[actor] = in.weaponDamageByHotbar[weaponIndex];
             out.attackCooldownPeriod[actor] = in.weaponCooldownByHotbar[weaponIndex];
         }
-        boolean shieldingArrows = false;
 
         boolean toCover = false;
         if (healing && aware && apart > COVER_IF_BEYOND && out.itemUseState[actor] != 1) {
@@ -1213,11 +1292,7 @@ public final class HumanMovementKernel {
             out.itemUseState[actor] = 1;
             out.itemUseTicks[actor] = (byte) Math.min(100, (in.itemUseTicks[actor] & 0xff) + 1);
         } else if (hasCombatTarget) {
-            boolean offhandShield = in.hasShield[actor] == 1;
-            shieldingArrows = offhandShield && targetDrawingBow && apart > reach
-                    && in.shieldDisabledTicks[actor] == 0;
-            boolean tapWindow = offhandShield && !pressing && FighterBrain.raisesShield(out, actor, apart, reach, tick);
-            byte use = (byte) (shieldingArrows || (tapWindow && FighterBrain.canBlock(out, actor)) ? 2 : 0);
+            byte use = (byte) (combatShield ? 2 : 0);
             if (out.itemUseState[actor] != use) out.itemUseTicks[actor] = 0;
             else if (use != 0 && (out.itemUseTicks[actor] & 0xff) < 100) out.itemUseTicks[actor]++;
             out.itemUseState[actor] = use;
@@ -1326,6 +1401,8 @@ public final class HumanMovementKernel {
             double flat = Math.hypot(aimX, aimZ);
             if (flat > 1.0e-4) out.desiredYaw[actor] = (float) Math.toDegrees(Math.atan2(-aimX, aimZ));
             out.desiredPitch[actor] = (float) -Math.toDegrees(Math.atan2(aimY, Math.max(1.0e-4, flat)));
+        } else if (windLaunching) {
+            out.desiredPitch[actor] = 82.0f;
         } else if (potting || buffing) {
             out.desiredPitch[actor] = 74.0f;
         } else if ((in.flags[actor] & CrowdState.GROUNDED) == 0 && in.vy[actor] < -0.35f
@@ -1882,18 +1959,20 @@ public final class HumanMovementKernel {
             out.flags[actor] &= ~CrowdState.SPRINTING;
         }
 
-        if (critPlanned && grounded && (out.flags[actor] & CrowdState.CROUCHING) == 0
+        if (critPlanned && !windLaunching && !windMaceDiving && grounded && (out.flags[actor] & CrowdState.CROUCHING) == 0
                 && out.attackCooldown[actor] <= CRIT_JUMP_LEAD
                 && distance <= meleeReach + 0.6 && out.itemUseState[actor] == 0) {
             out.flags[actor] |= CrowdState.JUMP_REQUESTED;
             out.flags[actor] &= ~CrowdState.SPRINTING;
         }
         boolean rising = !grounded && !knocked && out.vy[actor] > 0.0f;
-        if (hasCombatTarget && !healing && !potting && !carting && !crystalling && !regearing && !feinting
+        boolean holdingMace = out.weaponKindByHotbar[actor * CrowdState.HOTBAR_SIZE + (out.hotbarSlot[actor] & 0xff)] == ItemKinds.MACE;
+        boolean requireSmashHeight = diving || (windMaceDiving && holdingMace);
+        if (hasCombatTarget && !healing && !potting && !carting && !crystalling && !regearing && !feinting && !windLaunching
                 && CombatHitRules.withinReach(in.x[actor], in.y[actor] + 1.62, in.z[actor], targetX, targetY, targetZ, meleeReach)
                 && out.itemUseState[actor] == 0 && out.attackCooldown[actor] == 0 && !rising
 
-                && (!diving || in.fallDistance[actor] >= SMASH_FROM)
+                && (!requireSmashHeight || in.fallDistance[actor] >= SMASH_FROM)
                 && FighterBrain.facing(out.yaw[actor], out.desiredYaw[actor])
                 && Perception.canSee(collision, in.x[actor], in.y[actor], in.z[actor], targetX, targetY, targetZ)) {
             boolean hitLanded = !wraithActor || wraithHits(in.entityId[actor], in.swings[actor], tick);
@@ -1908,7 +1987,7 @@ public final class HumanMovementKernel {
             out.quickDraw[actor] = (byte) (out.quickDraw[actor] > 0 ? -out.quickDraw[actor] : 0);
             out.swings[actor] = (byte) (in.swings[actor] + 1);
             if (hitLanded) {
-                if (diving && out.weaponKindByHotbar[actor * CrowdState.HOTBAR_SIZE + (out.hotbarSlot[actor] & 0xff)] == ItemKinds.MACE) {
+                if ((diving || windMaceDiving) && holdingMace) {
                     out.damageEvents[actor] |= NpcDamage.EVENT_SMASH;
                 }
                 out.flags[actor] |= CrowdState.ATTACK_INTENT;

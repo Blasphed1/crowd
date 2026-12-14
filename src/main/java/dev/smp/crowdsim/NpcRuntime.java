@@ -416,6 +416,7 @@ public final class NpcRuntime {
         if (dead && creditNames[slot] != null && tick - creditTick[slot] <= 100) leaderboard.credit(creditNames[slot]);
         int id = state.entityId[slot];
         if ((events & NpcDamage.EVENT_PEARL) != 0 && state.pearlTimer[slot] > 0) throwPearl(state, slot);
+        if ((events & NpcDamage.EVENT_WIND_THROW) != 0) throwWindCharge(state, slot);
         if ((events & NpcDamage.EVENT_POT_HOLD) != 0) holdPotionInHand(state, slot);
         if ((events & NpcDamage.EVENT_POT_DRAW) != 0) throwPotion(state, slot);
         if ((events & NpcDamage.EVENT_BUFF_DRAW) != 0) throwBuff(state, slot);
@@ -573,6 +574,50 @@ public final class NpcRuntime {
             entity.setVelocity(velocity);
         });
         world.playSound(spawnAt, org.bukkit.Sound.ENTITY_SPLASH_POTION_THROW, 0.6f, 1.0f);
+    }
+
+    private void throwWindCharge(CrowdState state, int slot) {
+        org.bukkit.World world = terrain.worldAt(state.worldIndex[slot]);
+        if (world == null) return;
+        double yawRad = Math.toRadians(state.yaw[slot]);
+        double nx = -Math.sin(yawRad), nz = Math.cos(yawRad);
+        int tSlot = state.combatTargetSlot[slot];
+        int tPid = state.combatTargetPlayerId[slot];
+        double tx = 0.0, tz = 0.0;
+        boolean hasTarget = false;
+        if (tSlot >= 0 && tSlot < state.capacity && (state.flags[tSlot] & CrowdState.ACTIVE) != 0) {
+            tx = state.x[tSlot] - state.x[slot];
+            tz = state.z[tSlot] - state.z[slot];
+            hasTarget = true;
+        } else if (tPid >= 0) {
+            int pIdx = dev.smp.crowdsim.ai.Perception.playerIndex(
+                    players, players.count, tPid, state.worldIndex[slot], state.rank[slot]);
+            if (pIdx >= 0) {
+                tx = players.x[pIdx] - state.x[slot];
+                tz = players.z[pIdx] - state.z[slot];
+                hasTarget = true;
+            }
+        }
+        if (hasTarget) {
+            double len = Math.hypot(tx, tz);
+            if (len > 1.0e-4) {
+                nx = tx / len;
+                nz = tz / len;
+            }
+        }
+        int id = state.entityId[slot];
+        showInHand(state, slot, org.bukkit.Material.WIND_CHARGE);
+        forViewersOf(state, slot, viewer -> send(viewer, packets.swing(id)));
+        handsToRestore.add(new long[] {slot, id, tick + 4});
+        org.bukkit.Location spawnAt = new org.bukkit.Location(
+                world, state.x[slot] - nx * 0.16, state.y[slot] + 0.38, state.z[slot] - nz * 0.16,
+                state.yaw[slot], 82.0f);
+        final org.bukkit.util.Vector throwVel = new org.bukkit.util.Vector(-nx * 0.12, -1.35, -nz * 0.12);
+        world.spawn(spawnAt, org.bukkit.entity.WindCharge.class, wc -> {
+            wc.setVelocity(throwVel);
+            wc.setPersistent(false);
+        });
+        world.playSound(spawnAt, org.bukkit.Sound.ENTITY_WIND_CHARGE_THROW, 0.8f, 1.0f);
     }
 
     private void restoreHand(CrowdState state, int slot) {
@@ -1837,7 +1882,7 @@ public final class NpcRuntime {
                     : randomKit ? loadouts.weightedKit(state.randomState[slot])
                     : pvp ? loadouts.byId(loadouts.teamKitId(state.team[slot])) : loadouts.byId(selectedKitId);
             identify(state, slot);
-            if (isNull(slot) && ("null_soldier".equals(kit.name()) || explicitKit == null && nullSoldiers)) {
+            if ("null_soldier".equals(kit.name()) || (isNull(slot) && explicitKit == null && nullSoldiers)) {
                 kit = pickNullArchetype(state.randomState[slot]);
             }
             actorKits[slot] = kit;

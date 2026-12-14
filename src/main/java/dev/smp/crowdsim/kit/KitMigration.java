@@ -9,7 +9,7 @@ import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.file.YamlConfiguration;
 
 public final class KitMigration {
-    public static final int VERSION = 15, PROFILES = 5;    private static final Set<String> TAKEN_OUT = Set.of("end_crystal", "respawn_anchor", "glowstone", "crossbow");
+    public static final int VERSION = 16, PROFILES = 5;    private static final Set<String> TAKEN_OUT = Set.of("end_crystal", "respawn_anchor", "glowstone", "crossbow");
 
     private static final Map<String, String> WEAKER_TIERS = Map.of(
             "null_soldier", "ht4:20, lt3:30, ht3:30, lt2:15, ht2:4, lt1:1",
@@ -36,6 +36,7 @@ public final class KitMigration {
             if (was < 13) stripNullHealingPots(kits);
             if (was < 14) ensureUhcWaterBuckets(kits);
             if (was < 15) upgradeAllMacesDensity5(kits);
+            if (was < 16) upgradeCommandersElytralessMace(kits);
             giveBuffs(kits);
             return true;
         }
@@ -71,8 +72,82 @@ public final class KitMigration {
         stripNullHealingPots(kits);
         ensureUhcWaterBuckets(kits);
         upgradeAllMacesDensity5(kits);
+        upgradeCommandersElytralessMace(kits);
         giveBuffs(kits);
         return true;
+    }
+
+    private static void upgradeCommandersElytralessMace(YamlConfiguration kits) {
+        for (String name : new String[] {"null_soldier", "null_shield", "null_commander", "null_mace", "null_spear"}) {
+            if (!kits.contains("kits." + name)) continue;
+            for (String piece : new String[] {"helmet", "chestplate", "leggings", "boots"}) {
+                String ench = "kits." + name + ".armor." + piece + ".enchants.";
+                kits.set(ench + "protection", 3);
+                kits.set(ench + "unbreaking", 3);
+                if ("boots".equals(piece)) kits.set(ench + "feather_falling", 4);
+            }
+        }
+        if (kits.contains("kits.null_shield")) {
+            kits.set("kits.null_shield.offhand", "totem_of_undying");
+            List<Object> shieldHotbar = new ArrayList<>();
+            shieldHotbar.add("shield");
+            shieldHotbar.add(new java.util.LinkedHashMap<>(Map.of(
+                    "material", "netherite_sword",
+                    "enchants", new java.util.LinkedHashMap<>(Map.of("sharpness", 3)))));
+            shieldHotbar.add(new java.util.LinkedHashMap<>(Map.of(
+                    "material", "netherite_axe",
+                    "enchants", new java.util.LinkedHashMap<>(Map.of("sharpness", 3)))));
+            shieldHotbar.add(new java.util.LinkedHashMap<>(Map.of("material", "golden_apple", "amount", 64)));
+            shieldHotbar.add(new java.util.LinkedHashMap<>(Map.of("material", "ender_pearl", "amount", 4)));
+            kits.set("kits.null_shield.hotbar", shieldHotbar);
+        }
+        if (kits.contains("kits.null_mace")) {
+            kits.set("kits.null_mace.offhand", null);
+            List<Object> maceHotbar = new ArrayList<>();
+            maceHotbar.add(new java.util.LinkedHashMap<>(Map.of(
+                    "material", "mace",
+                    "enchants", new java.util.LinkedHashMap<>(Map.of("density", 5)))));
+            maceHotbar.add(new java.util.LinkedHashMap<>(Map.of("material", "wind_charge", "amount", 64)));
+            maceHotbar.add(new java.util.LinkedHashMap<>(Map.of(
+                    "material", "netherite_sword",
+                    "enchants", new java.util.LinkedHashMap<>(Map.of("sharpness", 5)))));
+            maceHotbar.add(new java.util.LinkedHashMap<>(Map.of(
+                    "material", "netherite_axe",
+                    "enchants", new java.util.LinkedHashMap<>(Map.of("sharpness", 5)))));
+            maceHotbar.add(new java.util.LinkedHashMap<>(Map.of("material", "golden_apple", "amount", 64)));
+            maceHotbar.add(new java.util.LinkedHashMap<>(Map.of("material", "ender_pearl", "amount", 16)));
+            kits.set("kits.null_mace.hotbar", maceHotbar);
+        }
+        if (!kits.contains("kits.null_commander")) return;
+        kits.set("kits.null_commander.offhand", "totem_of_undying");
+        List<Object> hotbar = new ArrayList<>();
+        hotbar.add(new java.util.LinkedHashMap<>(Map.of(
+                "material", "mace",
+                "enchants", new java.util.LinkedHashMap<>(Map.of("density", 5, "wind_burst", 1)))));
+        hotbar.add(new java.util.LinkedHashMap<>(Map.of("material", "wind_charge", "amount", 64)));
+        hotbar.add(new java.util.LinkedHashMap<>(Map.of(
+                "material", "netherite_sword",
+                "enchants", new java.util.LinkedHashMap<>(Map.of("sharpness", 5)))));
+        hotbar.add(new java.util.LinkedHashMap<>(Map.of(
+                "material", "netherite_axe",
+                "enchants", new java.util.LinkedHashMap<>(Map.of("sharpness", 5)))));
+        hotbar.add(new java.util.LinkedHashMap<>(Map.of("material", "golden_apple", "amount", 64)));
+        hotbar.add(new java.util.LinkedHashMap<>(Map.of("material", "ender_pearl", "amount", 8)));
+        hotbar.add(new java.util.LinkedHashMap<>(Map.of("material", "cobweb", "amount", 8)));
+        hotbar.add("water_bucket");
+        hotbar.add("shield");
+        kits.set("kits.null_commander.hotbar", hotbar);
+        List<?> inv = kits.getList("kits.null_commander.inventory");
+        if (inv != null) {
+            List<Object> cleaned = new ArrayList<>(inv.size());
+            for (Object item : inv) {
+                String mat = item instanceof Map<?, ?> map ? String.valueOf(map.get("material"))
+                        : item instanceof ConfigurationSection s ? s.getString("material", "") : String.valueOf(item);
+                if ("elytra".equals(mat) || "firework_rocket".equals(mat) || "totem_of_undying".equals(mat)) continue;
+                cleaned.add(item);
+            }
+            kits.set("kits.null_commander.inventory", cleaned);
+        }
     }
 
     private static void upgradeAllMacesDensity5(YamlConfiguration kits) {
