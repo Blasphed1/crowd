@@ -1048,17 +1048,24 @@ public final class NpcRuntime {
     }
 
     private boolean placeCartFire(CrowdState state, Cart cart, org.bukkit.World world) {
-        double sx = state.x[cart.slot], sy = state.y[cart.slot] + 1.55, sz = state.z[cart.slot];
-        double tx = cart.x, ty = cart.y + 0.35, tz = cart.z;
+        double dx = cart.x - state.x[cart.slot], dz = cart.z - state.z[cart.slot];
+        double flat = Math.hypot(dx, dz);
+        double off = flat > 1.0e-4 ? Math.min(0.45, flat * 0.25) : 0.0;
+        double sx = flat > 1.0e-4 ? state.x[cart.slot] + dx / flat * off : state.x[cart.slot];
+        double sy = state.y[cart.slot] + 1.55;
+        double sz = flat > 1.0e-4 ? state.z[cart.slot] + dz / flat * off : state.z[cart.slot];
+        double tx = cart.x, ty = cart.y + 0.30, tz = cart.z;
         int railX = (int) Math.floor(cart.x), railY = (int) Math.floor(cart.y), railZ = (int) Math.floor(cart.z);
+        double eyeX = state.x[cart.slot], eyeY = state.y[cart.slot] + 1.62, eyeZ = state.z[cart.slot];
         int fx = Integer.MIN_VALUE, fy = railY, fz = 0;
-        for (int step = 18; step >= 6; step--) {
-            double f = step / 20.0;
+        for (int step = 46; step >= 10; step--) {
+            double f = step / 50.0;
             int cx = (int) Math.floor(sx + (tx - sx) * f);
             int cy = (int) Math.floor(sy + (ty - sy) * f);
             int cz = (int) Math.floor(sz + (tz - sz) * f);
             if (cx == railX && cz == railZ && cy == railY) continue;
-            if (canPlaceBlockAt(state, cart.slot, world, cx, cy, cz, false)) {
+            if (hasVanillaReachAndLos(eyeX, eyeY, eyeZ, world, cx, cy, cz, VANILLA_PLACE_REACH)
+                    && isLookingAtBlock(state, cart.slot, cx, cy, cz, 0.35)) {
                 org.bukkit.block.Block blk = world.getBlockAt(cx, cy, cz);
                 if ((blk.getType().isAir() || blk.getType() == org.bukkit.Material.FIRE)
                         && blk.getRelative(0, -1, 0).getType().isSolid()) {
@@ -1068,11 +1075,16 @@ public final class NpcRuntime {
             }
         }
         if (fx == Integer.MIN_VALUE) {
-            for (int[] off : new int[][] {{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
-                int cx = railX + off[0], cz = railZ + off[1];
-                if (!canPlaceBlockAt(state, cart.slot, world, cx, railY, cz, false)) continue;
+            for (int[] cand : new int[][] {
+                    {railX - (int) Math.signum(dx), railZ},
+                    {railX, railZ - (int) Math.signum(dz)},
+                    {railX + 1, railZ}, {railX - 1, railZ}, {railX, railZ + 1}, {railX, railZ - 1}}) {
+                int cx = cand[0], cz = cand[1];
+                if (cx == railX && cz == railZ) continue;
+                if (!hasVanillaReachAndLos(eyeX, eyeY, eyeZ, world, cx, railY, cz, VANILLA_PLACE_REACH)) continue;
                 org.bukkit.block.Block blk = world.getBlockAt(cx, railY, cz);
-                if (blk.getType().isAir() && blk.getRelative(0, -1, 0).getType().isSolid()) {
+                if ((blk.getType().isAir() || blk.getType() == org.bukkit.Material.FIRE)
+                        && blk.getRelative(0, -1, 0).getType().isSolid()) {
                     fx = cx; fy = railY; fz = cz;
                     break;
                 }
@@ -1098,8 +1110,8 @@ public final class NpcRuntime {
 
     private static boolean rayHitsBlock(double sx, double sy, double sz, double tx, double ty, double tz,
                                         int bx, int by, int bz) {
-        for (int i = 0; i <= 16; i++) {
-            double f = i / 16.0;
+        for (int i = 0; i <= 48; i++) {
+            double f = i / 48.0;
             if ((int) Math.floor(sx + (tx - sx) * f) == bx
                     && (int) Math.floor(sy + (ty - sy) * f) == by
                     && (int) Math.floor(sz + (tz - sz) * f) == bz) {
@@ -1125,9 +1137,19 @@ public final class NpcRuntime {
         if (!world.isChunkLoaded((int) Math.floor(sx) >> 4, (int) Math.floor(sz) >> 4)) return;
         double vx, vy, vz;
         float arrowSpeed;
-        double targetAimY = cart.crossbowMode ? cart.y + 0.35 : cart.y + 0.42;
+        double targetAimY = cart.crossbowMode ? cart.y + 0.30 : cart.y + 0.42;
         if (cart.crossbowMode) {
-            double ax = cart.x - sx, ay = targetAimY - sy, az = cart.z - sz;
+            double aimPointX = cart.x, aimPointY = targetAimY, aimPointZ = cart.z;
+            if (cart.firePlaced && !rayHitsBlock(sx, sy, sz, aimPointX, aimPointY, aimPointZ,
+                    cart.fireX, cart.fireY, cart.fireZ)) {
+                double midX = cart.fireX + 0.5, midY = cart.fireY + 0.45, midZ = cart.fireZ + 0.5;
+                if (Math.hypot(midX - cart.x, midZ - cart.z) <= 1.25) {
+                    aimPointX = cart.x * 0.72 + midX * 0.28;
+                    aimPointY = targetAimY * 0.72 + midY * 0.28;
+                    aimPointZ = cart.z * 0.72 + midZ * 0.28;
+                }
+            }
+            double ax = aimPointX - sx, ay = aimPointY - sy, az = aimPointZ - sz;
             double dist = Math.max(0.1, Math.sqrt(ax * ax + ay * ay + az * az));
             double travelTicks = dist / 3.15;
             ay += 0.5 * 0.05 * travelTicks * travelTicks;
@@ -1158,7 +1180,8 @@ public final class NpcRuntime {
         boolean fire = state.flameBow[cart.slot] != 0
                 || (cart.crossbowMode && cart.firePlaced
                 && world.getBlockAt(cart.fireX, cart.fireY, cart.fireZ).getType() == org.bukkit.Material.FIRE
-                && rayHitsBlock(sx, sy, sz, cart.x, targetAimY, cart.z, cart.fireX, cart.fireY, cart.fireZ));
+                && rayHitsBlock(sx, sy, sz, sx + vx * 2.0, sy + vy * 2.0, sz + vz * 2.0,
+                cart.fireX, cart.fireY, cart.fireZ));
         if (bowNms != null && !bowNms.isEmpty()) {
             org.bukkit.inventory.ItemStack bukkitBow = org.bukkit.craftbukkit.inventory.CraftItemStack.asBukkitCopy(bowNms);
             arrow.setWeapon(bukkitBow);

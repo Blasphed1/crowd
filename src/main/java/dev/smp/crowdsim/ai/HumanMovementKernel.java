@@ -789,6 +789,8 @@ public final class HumanMovementKernel {
         boolean wraithCartActor = in.wraithMode[actor] == CrowdState.WRAITH_CART;
         boolean wraithActor = in.wraithMode[actor] == CrowdState.WRAITH_MACE
                 || (!wraithCartActor && in.wraithMode[actor] == CrowdState.WRAITH_NONE && in.rocketsCarried[actor] > 0 && maceAvailable >= 0);
+        int cartLimit = wraithCartActor && carts > 0 ? Byte.MAX_VALUE : carts;
+        int arrowLimit = wraithCartActor && arrows > 0 ? Byte.MAX_VALUE : arrows;
         boolean targetPopped = hasCombatTarget && foundTargetPlayerId >= 0 && players != null
                 && players.isPoppedRecently(foundTargetPlayerId);
         boolean carting = false;
@@ -803,12 +805,12 @@ public final class HumanMovementKernel {
             } else if (sharpFighting && hasCombatTarget && foundTargetPlayerId >= 0 && !potting && !healing
                     && !buffing && !blockingCart && !blockingMace
                     && (!wraithActor || targetPopped)
-                    && (!wraithActor || in.arrowsUsed[actor] < allowance(in, actor, arrows, in.arrowsCarried))
-                    && (!wraithCartActor || in.crossbow[actor] == CrowdState.CROSSBOW_LOADED
-                    || in.arrowsUsed[actor] >= allowance(in, actor, arrows, in.arrowsCarried))
+                    && (!wraithActor || in.arrowsUsed[actor] < allowance(in, actor, arrowLimit, in.arrowsCarried))
+                    && (!wraithCartActor || (in.crossbow[actor] == CrowdState.CROSSBOW_LOADED
+                    && in.arrowsUsed[actor] < allowance(in, actor, arrowLimit, in.arrowsCarried)))
                     && SkillTier.knows(in, actor, SkillTier.Discipline.CART, SkillTier.HT4)
                     && in.pearlTimer[actor] <= 0 && apart <= (wraithCartActor ? HT_CART_TO : CART_TO)
-                    && in.cartsUsed[actor] < allowance(in, actor, carts, in.cartsCarried)
+                    && in.cartsUsed[actor] < allowance(in, actor, cartLimit, in.cartsCarried)
                     && in.health[actor] > (wraithCartActor ? 8.0f : CART_MIN_HEALTH)
                     && (!wraithActor || in.diveTimer[actor] <= 0)
                     && (wraithActor || wraithCartActor || CartDoctrine.worthIt(in.health[actor] + in.absorption[actor],
@@ -1178,7 +1180,7 @@ public final class HumanMovementKernel {
                 out.bowTimer[actor] = (byte) (pull + 1);
             } else if (crossbow == CrowdState.CROSSBOW_EMPTY && sharpFighting && hasCombatTarget && !potting && !healing
                     && !carting && !throwing && in.pearlTimer[actor] <= 0 && (apart >= SHOOT_FROM || wraithCartActor)
-                    && in.arrowsUsed[actor] < allowance(in, actor, arrows, in.arrowsCarried)) {
+                    && in.arrowsUsed[actor] < allowance(in, actor, arrowLimit, in.arrowsCarried)) {
                 drawing = true;
                 out.crossbow[actor] = CrowdState.CROSSBOW_LOADING;
                 out.bowTimer[actor] = (byte) Math.max(8, CROSSBOW_LOAD_TICKS - 5 * (in.crossbowQuickCharge[actor] & 0xff));
@@ -1188,7 +1190,7 @@ public final class HumanMovementKernel {
                     && apart >= SHOOT_FROM && apart <= SHOOT_TO
                     && (!wraithActor || in.rocketsUsed[actor] >= in.rocketsCarried[actor])
                     && (!wraithCartActor || apart >= 10.0)
-                    && in.arrowsUsed[actor] < allowance(in, actor, arrows, in.arrowsCarried) && Math.floorMod(in.entityId[actor] * 3L + tick, 5L) == 0L
+                    && in.arrowsUsed[actor] < allowance(in, actor, arrowLimit, in.arrowsCarried) && Math.floorMod(in.entityId[actor] * 3L + tick, 5L) == 0L
                     && tick - lastShot.getOrDefault(foundTargetPlayerId, -1_000L) >= SHOT_GAP_TICKS
                     && Perception.canSee(collisionFor(in, actor, collisionWorlds), in.x[actor], in.y[actor],
                     in.z[actor], foundTargetX, foundTargetY, foundTargetZ)) {

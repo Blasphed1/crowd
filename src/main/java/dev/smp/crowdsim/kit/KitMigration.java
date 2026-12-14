@@ -9,7 +9,7 @@ import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.file.YamlConfiguration;
 
 public final class KitMigration {
-    public static final int VERSION = 18, PROFILES = 5;    private static final Set<String> TAKEN_OUT = Set.of("end_crystal", "respawn_anchor", "glowstone", "crossbow");
+    public static final int VERSION = 19, PROFILES = 5;    private static final Set<String> TAKEN_OUT = Set.of("end_crystal", "respawn_anchor", "glowstone", "crossbow");
 
     private static final Map<String, String> WEAKER_TIERS = Map.of(
             "null_soldier", "ht4:20, lt3:30, ht3:30, lt2:15, ht2:4, lt1:1",
@@ -39,6 +39,7 @@ public final class KitMigration {
             if (was < 16) upgradeCommandersElytralessMace(kits);
             if (was < 17) applyNullArmorProt3Ub3(kits);
             if (was < 18) kits.set("kits.null_mace.offhand", "shield");
+            if (was < 19) removeMacesFromNormalNulls(kits, bundled);
             giveBuffs(kits);
             return true;
         }
@@ -76,8 +77,30 @@ public final class KitMigration {
         upgradeAllMacesDensity5(kits);
         upgradeCommandersElytralessMace(kits);
         applyNullArmorProt3Ub3(kits);
+        removeMacesFromNormalNulls(kits, bundled);
         giveBuffs(kits);
         return true;
+    }
+
+    private static void removeMacesFromNormalNulls(YamlConfiguration kits, YamlConfiguration bundled) {
+        for (String name : new String[] {"null_soldier", "null_shield", "null_mace", "null_spear"}) {
+            if (!kits.contains("kits." + name)) continue;
+            for (String list : new String[] {"hotbar", "inventory"}) {
+                List<?> items = kits.getList("kits." + name + "." + list);
+                if (items == null) continue;
+                List<Object> cleaned = new ArrayList<>(items.size());
+                for (Object item : items) {
+                    String mat = item instanceof Map<?, ?> map ? String.valueOf(map.get("material"))
+                            : item instanceof ConfigurationSection s ? s.getString("material", "") : String.valueOf(item);
+                    if ("mace".equals(mat) || "wind_charge".equals(mat)) continue;
+                    cleaned.add(item);
+                }
+                kits.set("kits." + name + "." + list, cleaned);
+            }
+        }
+        if (bundled != null && bundled.contains("kits.wraith_cart")) {
+            kits.set("kits.wraith_cart", bundled.getConfigurationSection("kits.wraith_cart"));
+        }
     }
 
     private static void applyNullArmorProt3Ub3(YamlConfiguration kits) {
