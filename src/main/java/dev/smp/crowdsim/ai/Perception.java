@@ -19,7 +19,7 @@ public final class Perception {
     private static final double LOCAL_RANGE = 10.0;
     private static final float VIEW_HALF_ANGLE = 110.0f;
     private static final double EYE_HEIGHT = 1.62;
-    private static final int SCAN_PERIOD = 5;
+    private static final int SCAN_PERIOD = 2;
 
     private static final int MAX_ENEMIES = 64;
     private static final int MAX_VISITED = 384;
@@ -571,10 +571,10 @@ public final class Perception {
         double dx = (target >= 0 ? in.x[target] : players.x[index]) - in.x[actor];
         double dz = (target >= 0 ? in.z[target] : players.z[index]) - in.z[actor];
 
-        if (dx * dx + dz * dz <= ALARM_RANGE * ALARM_RANGE && inView(in.yaw[actor], dx, dz)) return 4;
-        if (target >= 0 && target == in.attackerSlot[actor] && in.hurtTicks[actor] > 0) return 4;
+        if (dx * dx + dz * dz <= ALARM_RANGE * ALARM_RANGE && inView(in.yaw[actor], dx, dz)) return 2;
+        if (target >= 0 && target == in.attackerSlot[actor] && in.hurtTicks[actor] > 0) return 2;
         int tracking = GenomeTraits.trait(in.combatSkillGenome[actor], GenomeTraits.TARGET_TRACKING);
-        return 4 + (255 - tracking) * 4 / 255;
+        return 2 + (255 - tracking) * 2 / 255;
     }
 
     private static boolean inView(float yaw, double dx, double dz) {

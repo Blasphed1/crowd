@@ -38,7 +38,7 @@ public final class HumanMovementKernel {
     private static final float WIND_LAUNCH = 0.95f, SMASH_FROM = 1.5f;
     private static final int WIND_RISE_TICKS = 5, WIND_LONGEST = 60, WIND_PAUSE_TICKS = 80;
     private static final double ROCKET_FROM = 5.0, ROCKET_TO = 48.0, ROCKET_HEIGHT = 16.0;
-    private static final int ROCKET_CLIMB_TICKS = 18, ROCKET_LONGEST = 140, ROCKET_PAUSE_TICKS = 10;
+    private static final int ROCKET_CLIMB_TICKS = 18, ROCKET_LONGEST = 140, ROCKET_PAUSE_TICKS = 6;
     private static final int BUFF_THROW_TICKS = 6, BUFF_PAUSE_TICKS = 14;
     private static final double BUFF_WITHIN = 40.0;
     private static final double GUARD_LEASH = 18.0, GUARD_AT = 0.9;
@@ -51,7 +51,7 @@ public final class HumanMovementKernel {
     private static final double FLANKING_STEP = Math.toRadians(35.0);
     private static final double ITEM_USE_SPEED = 0.86;
     private static final double COVER_IF_BEYOND = 4.0;
-    private static final int AXE_LOCKOUT_TICKS = 4;
+    private static final int AXE_LOCKOUT_TICKS = 2;
     private static final double GUARD_BEYOND = 3.0;
     private static final double SNEAK_WITHIN = 6.0;
     private static final double SNEAK_SPEED = 1.3;
@@ -1000,7 +1000,7 @@ public final class HumanMovementKernel {
                 int react = in.maceReactTicks[actor];
                 if (react == 0) {
                     boolean willBlock = (nextRandom(out, actor) & 1) == 0;
-                    out.maceReactTicks[actor] = (byte) (willBlock ? 4 + Math.floorMod(in.entityId[actor], 3) : -1);
+                    out.maceReactTicks[actor] = (byte) (willBlock ? 2 + Math.floorMod(in.entityId[actor], 2) : -1);
                 } else if (react > 1) {
                     out.maceReactTicks[actor] = (byte) (react - 1);
                 } else if (react == 1) {
@@ -1039,7 +1039,7 @@ public final class HumanMovementKernel {
                     int mix = (in.entityId[actor] * 0x9E3779B9) ^ (cid * 0x85EBCA6B);
                     mix ^= mix >>> 15;
                     boolean willBlock = Math.floorMod(mix, 10) == 0;
-                    out.cartReactTicks[actor] = (byte) (willBlock ? 4 + Math.floorMod(in.entityId[actor], 3) : -1);
+                    out.cartReactTicks[actor] = (byte) (willBlock ? 2 + Math.floorMod(in.entityId[actor], 2) : -1);
                 } else if (in.cartReactTicks[actor] > 1) {
                     out.cartReactTicks[actor] = (byte) (in.cartReactTicks[actor] - 1);
                 } else if (in.cartReactTicks[actor] == 1) {
@@ -1956,7 +1956,7 @@ public final class HumanMovementKernel {
                 foundTargetPlayerId, in.worldIndex[actor], in.rank[actor]);
         double swingReach = stunPending ? 3.0 : CombatHitRules.effectiveMeleeReach(0.25, targetAirborne,
                 in.entityId[actor] * 31L + (in.swings[actor] & 0xff));
-        int pauseCooldown = ROCKET_PAUSE_TICKS + Math.floorMod(in.entityId[actor] + in.swings[actor], 6);
+        int pauseCooldown = ROCKET_PAUSE_TICKS + Math.floorMod(in.entityId[actor] + in.swings[actor], 4);
         if (hasTarget && (stunPending || (!climbing && in.attackCooldown[actor] <= 1)) && mace >= 0
                 && out.fallDistance[actor] >= SMASH_FROM
                 && CombatHitRules.withinReach(out.x[actor], out.y[actor] + 1.62, out.z[actor],
@@ -1965,7 +1965,7 @@ public final class HumanMovementKernel {
                 foundTargetZ)) {
             out.flags[actor] &= ~CrowdState.GLIDING;
             int axeSlot = findItemKind(in, actor, ItemKinds.AXE);
-            if (!stunPending && targetBlocking && shieldSeen >= 4 && axeSlot >= 0
+            if (!stunPending && targetBlocking && shieldSeen >= 2 && axeSlot >= 0
                     && wraithStunSlam(in.entityId[actor], in.swings[actor], tick)) {
                 if ((in.hotbarSlot[actor] & 0xff) != axeSlot) {
                     out.hotbarSlot[actor] = (byte) axeSlot;

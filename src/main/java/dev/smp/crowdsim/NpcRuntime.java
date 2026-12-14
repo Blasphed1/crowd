@@ -2962,7 +2962,7 @@ public final class NpcRuntime {
                 players.wearingElytra[before] = (chest != null && chest.getType() == org.bukkit.Material.ELYTRA)
                         || player.isGliding();
                 Long poppedAt = playerPopTicks.get(id);
-                players.poppedRecently[before] = poppedAt != null && (tick - poppedAt) >= 4L && (tick - poppedAt) <= 64L;
+                players.poppedRecently[before] = poppedAt != null && (tick - poppedAt) >= 2L && (tick - poppedAt) <= 64L;
             }
         }
         kernel.clearCartThreats();

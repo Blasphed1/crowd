@@ -21,7 +21,7 @@ public final class CombatGenomeRules {
         }
         if (state.shieldObservedTicks[actor] < Integer.MAX_VALUE) state.shieldObservedTicks[actor]++;
         int skill = GenomeTraits.trait(state.combatSkillGenome[actor], GenomeTraits.AXE_SWAP);
-        int wait = Math.max(2, GenomeTraits.axeSwapTicks(skill));
+        int wait = Math.max(1, GenomeTraits.axeSwapTicks(skill));
         return state.shieldObservedTicks[actor] >= wait ? axeSlot : -1;
     }
 
