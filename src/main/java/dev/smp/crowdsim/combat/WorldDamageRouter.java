@@ -260,7 +260,8 @@ public final class WorldDamageRouter implements Listener {
             projectile.discard();
         } else if (projectile instanceof AbstractWindCharge) {
             strike(projectile, state, hit, DamageKind.WIND_CHARGE, 1.0f);
-            impact(level, projectile, point, index);
+            Vec3 windPoint = new Vec3(point.x, Math.min(point.y, state.y[hit] + 0.65) - 0.25, point.z);
+            impact(level, projectile, windPoint, index);
         } else if (projectile instanceof net.minecraft.world.entity.projectile.hurtingprojectile.WitherSkull) {
             boolean owned = projectile.getOwner() instanceof net.minecraft.world.entity.LivingEntity;
             int difficulty = level.getDifficulty().getId();
@@ -580,7 +581,7 @@ public final class WorldDamageRouter implements Listener {
             }
         if (source instanceof org.bukkit.entity.AbstractWindCharge) {
             boolean breeze = source instanceof org.bukkit.entity.BreezeWindCharge;
-            blast(source, location.getWorld(), center, breeze ? 3.0f : 1.2f, false, breeze ? 1.0 : 1.22);
+            blast(source, location.getWorld(), center, breeze ? 3.0f : 1.5f, false, breeze ? 1.15 : 1.35);
         } else if (prime != null) {
 
             if (source instanceof org.bukkit.entity.TNTPrimed) center = center.add(0.0, 0.98 * 0.0625, 0.0);
@@ -727,14 +728,16 @@ public final class WorldDamageRouter implements Listener {
                         if (outcome > NpcDamage.BLOCKED) runtime.attribute(slot, killer, null);
                     }
 
-                    double power = ExplosionRules.knockback(radius, distance, seen,
-                            state.explosionKnockbackResistance[slot]) * knockbackMultiplier;
-                    double eyeY = dy + 1.62;
+                    boolean wind = source instanceof org.bukkit.entity.AbstractWindCharge;
+                    double resistance = wind ? 0.0 : state.explosionKnockbackResistance[slot];
+                    double blastScale = wind ? knockbackMultiplier : knockbackMultiplier * 1.35;
+                    double power = ExplosionRules.knockback(radius, distance, seen, resistance) * blastScale;
+                    double eyeY = wind ? Math.max(dy + 1.62, 0.85) : Math.max(dy + 1.62, 0.70);
                     double length = Math.sqrt(dx * dx + eyeY * eyeY + dz * dz);
                     if (power > 0.0 && length > 1.0e-6) {
-                        if (source instanceof org.bukkit.entity.AbstractWindCharge)
-                            state.windLaunch[slot] = state.y[slot] + 1.0;
-                        KnockbackRules.push(state, slot, dx / length * power, eyeY / length * power, dz / length * power);
+                        if (wind) state.windLaunch[slot] = state.y[slot] + 1.0;
+                        double pushY = Math.max(eyeY / length * power, Math.min(0.45, power * 0.42));
+                        KnockbackRules.push(state, slot, dx / length * power, pushY, dz / length * power);
                     }
                     runtime.flush(slot);
                 }
@@ -761,7 +764,7 @@ public final class WorldDamageRouter implements Listener {
         for (double fx = 0.0; fx <= 1.0; fx += stepX) {
             for (double fy = 0.0; fy <= 1.0; fy += stepY) {
                 for (double fz = 0.0; fz <= 1.0; fz += stepZ) {
-                    Vec3 point = new Vec3(x - 0.3 + fx * 0.6 + offsetX, y + fy * 1.8, z - 0.3 + fz * 0.6 + offsetZ);
+                    Vec3 point = new Vec3(x - 0.3 + fx * 0.6 + offsetX, y + 0.05 + fy * 1.75, z - 0.3 + fz * 0.6 + offsetZ);
                     if (!blocked(level, point, center)) seen++;
                     total++;
                 }

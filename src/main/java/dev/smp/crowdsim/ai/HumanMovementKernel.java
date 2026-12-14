@@ -1909,11 +1909,11 @@ public final class HumanMovementKernel {
 
     private static void fly(CollisionWorldCache collision, CrowdState in, CrowdState out, int actor,
                             double inputX, double inputZ, double kept) {        boolean wasGrounded = (in.flags[actor] & CrowdState.GROUNDED) != 0;
-        double acceleration = (wasGrounded ? 0.098 : 0.0196)
+        double vy = in.vy[actor];
+        double acceleration = (wasGrounded && vy <= 0.0 ? 0.098 : 0.0196)
                 * ((in.flags[actor] & CrowdState.SPRINTING) != 0 ? 1.3 : 1.0);
         double vx = in.knockbackVelocityX[actor] * kept + inputX * acceleration;
         double vz = in.knockbackVelocityZ[actor] * kept + inputZ * acceleration;
-        double vy = in.vy[actor];
         boolean inWater = collision != null && collision.isFluid(floorBlock(in.x[actor]),
                 floorBlock(in.y[actor] + 0.4), floorBlock(in.z[actor]));
 
@@ -1922,7 +1922,7 @@ public final class HumanMovementKernel {
         if (out.x[actor] == in.x[actor]) vx = 0.0;
         if (out.z[actor] == in.z[actor]) vz = 0.0;
         if (vy > 0.0 && out.y[actor] == in.y[actor]) vy = 0.0;
-        double drag = inWater ? 0.8 : wasGrounded ? 0.546 : 0.91;
+        double drag = inWater ? 0.8 : grounded ? 0.546 : 0.91;
         vx *= drag;
         vz *= drag;
         vy = grounded ? 0.0 : inWater ? vy * 0.8 - 0.005 : (vy - 0.08) * 0.98;

@@ -40,6 +40,7 @@ public final class KnockbackRules {
                 || x == 0.0 && y == 0.0 && z == 0.0) return;
         boolean active = state.knockbackTicks[slot] > 0;
         state.vy[slot] = (float) Math.max(-MAX_VERTICAL, Math.min(MAX_VERTICAL, state.vy[slot] + y));
+        if (y > 0.02) state.flags[slot] &= ~CrowdState.GROUNDED;
         launch(state, slot, (active ? state.knockbackVelocityX[slot] : 0.0f) + x,
                 (active ? state.knockbackVelocityZ[slot] : 0.0f) + z);
     }

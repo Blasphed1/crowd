@@ -402,7 +402,7 @@ public final class NpcRuntime {
                     org.bukkit.Location hitAt = new org.bukkit.Location(world,
                             state.x[slot] - Math.sin(yawRad) * 1.4, state.y[slot] + 1.1,
                             state.z[slot] + Math.cos(yawRad) * 1.4);
-                    world.playSound(hitAt, org.bukkit.Sound.ENTITY_PLAYER_ATTACK_CRIT, 0.8f, 1.0f);
+                    world.playSound(hitAt, org.bukkit.Sound.ENTITY_PLAYER_ATTACK_CRIT, 0.25f, 1.0f);
                     world.spawnParticle(org.bukkit.Particle.CRIT, hitAt, 10, 0.25, 0.35, 0.25, 0.15);
                 }
                 if ((events & NpcDamage.EVENT_SWEEP) != 0) {
@@ -3146,7 +3146,7 @@ public final class NpcRuntime {
                     org.bukkit.World bukkitWorld = player.getWorld();
                     double yawRad = Math.toRadians(state.yaw[i]);
                     if (isCrit) {
-                        bukkitWorld.playSound(player.getLocation(), org.bukkit.Sound.ENTITY_PLAYER_ATTACK_CRIT, 1.0f, 1.0f);
+                        bukkitWorld.playSound(player.getLocation(), org.bukkit.Sound.ENTITY_PLAYER_ATTACK_CRIT, 0.45f, 1.0f);
                         bukkitWorld.spawnParticle(org.bukkit.Particle.CRIT,
                                 target.getX(), target.getY() + 1.0, target.getZ(), 14, 0.25, 0.4, 0.25, 0.18);
                     }

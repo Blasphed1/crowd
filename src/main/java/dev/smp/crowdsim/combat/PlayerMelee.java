@@ -93,7 +93,7 @@ public final class PlayerMelee {
                 && weapon.is(net.minecraft.tags.ItemTags.SWORDS)
                 && handle.getKnownMovement().horizontalDistanceSqr() < square(handle.getSpeed() * 2.5);
         if (critical) {
-            sound(level, handle, SoundEvents.PLAYER_ATTACK_CRIT);
+            sound(level, handle, SoundEvents.PLAYER_ATTACK_CRIT, 0.55f);
             particles(level, ParticleTypes.CRIT, state, slot, 16);
         }
         if (!critical && !sweep) sound(level, handle,
@@ -180,6 +180,46 @@ public final class PlayerMelee {
                             * (1.0 - state.armorKnockbackResistance[slot]);
                     if (!(power > 0.0) || distance < 1.0e-4) continue;
                     KnockbackRules.push(state, slot, dx / distance * power, 0.7, dz / distance * power);
+                    runtime.flush(slot);
+                }
+            }
+        }
+
+        int windBurstLevel = level(enchantments, Enchantments.WIND_BURST);
+        if (windBurstLevel > 0 && !handle.getAbilities().flying && handle.fallDistance >= 1.5f) {
+            double burstRadius = 3.5;
+            double burstReach = burstRadius * 2.0;
+            double windMult = switch (windBurstLevel) {
+                case 1 -> 1.2;
+                case 2 -> 1.75;
+                case 3 -> 2.2;
+                default -> 1.5 + 0.35 * (windBurstLevel - 1);
+            };
+            double cx = handle.getX(), cy = handle.getY(), cz = handle.getZ();
+            Vec3 burstOrigin = new Vec3(cx, cy + 0.2, cz);
+            for (int cellX = ActorSpatialGrid.cell(cx - burstReach - 1); cellX <= ActorSpatialGrid.cell(cx + burstReach + 1); cellX++) {
+                for (int cellZ = ActorSpatialGrid.cell(cz - burstReach - 1); cellZ <= ActorSpatialGrid.cell(cz + burstReach + 1); cellZ++) {
+                    for (int slot = grid.firstInCell(world, cellX, cellZ); slot >= 0; slot = grid.nextInCell(slot)) {
+                        if ((state.flags[slot] & (CrowdState.ACTIVE | CrowdState.DEAD)) != CrowdState.ACTIVE) continue;
+                        double dx = state.x[slot] - cx, dy = state.y[slot] - cy, dz = state.z[slot] - cz;
+                        double distance = Math.sqrt(dx * dx + dy * dy + dz * dz);
+                        double power = ExplosionRules.knockback((float) burstRadius, distance, 1.0, 0.0) * windMult;
+                        if (!(power > 0.0)) continue;
+                        if (level.clip(new net.minecraft.world.level.ClipContext(
+                                burstOrigin, new Vec3(state.x[slot], state.y[slot] + 0.9, state.z[slot]),
+                                net.minecraft.world.level.ClipContext.Block.COLLIDER,
+                                net.minecraft.world.level.ClipContext.Fluid.NONE,
+                                net.minecraft.world.phys.shapes.CollisionContext.empty())).getType()
+                                != net.minecraft.world.phys.HitResult.Type.MISS) continue;
+                        double eyeY = Math.max(0.9, dy + 1.62);
+                        double length = Math.sqrt(dx * dx + eyeY * eyeY + dz * dz);
+                        if (length > 1.0e-6) {
+                            state.windLaunch[slot] = state.y[slot] + 1.0;
+                            double pushY = Math.max(eyeY / length * power, Math.min(0.65, power * 0.6));
+                            KnockbackRules.push(state, slot, dx / length * power, pushY, dz / length * power);
+                            runtime.flush(slot);
+                        }
+                    }
                 }
             }
         }
@@ -200,7 +240,11 @@ public final class PlayerMelee {
     }
 
     private static void sound(ServerLevel level, ServerPlayer at, SoundEvent sound) {
-        level.playSound(null, at.getX(), at.getY(), at.getZ(), sound, at.getSoundSource(), 1.0f, 1.0f);
+        sound(level, at, sound, 1.0f);
+    }
+
+    private static void sound(ServerLevel level, ServerPlayer at, SoundEvent sound, float volume) {
+        level.playSound(null, at.getX(), at.getY(), at.getZ(), sound, at.getSoundSource(), volume, 1.0f);
     }
 
     private static void particles(ServerLevel level, net.minecraft.core.particles.SimpleParticleType type,
