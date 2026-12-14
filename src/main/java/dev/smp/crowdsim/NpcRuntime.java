@@ -3226,6 +3226,10 @@ public final class NpcRuntime {
                 dz -= stepZ;
             } while (dx != 0 || dy != 0 || dz != 0);
             send(viewer, packets.head(a.entityId[slot], yawByte));
+            if ((a.flags[slot] & CrowdState.GLIDING) != 0 || a.diveTimer[slot] > 0
+                    || (a.rocketBoostTicks[slot] & 0xff) > 0) {
+                send(viewer, packets.motion(a.entityId[slot], a.vx[slot] / 20.0, a.vy[slot], a.vz[slot] / 20.0));
+            }
         }
         for (int i = 0; i < state.poseUpdateCount; i++) {
             int id = state.poseUpdateActorId(i), slot = VirtualEntityIds.slot(id, capacity);

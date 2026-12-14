@@ -18,6 +18,7 @@ import net.minecraft.network.protocol.game.ClientboundPlayerInfoUpdatePacket;
 import net.minecraft.network.protocol.game.ClientboundRemoveEntitiesPacket;
 import net.minecraft.network.protocol.game.ClientboundRotateHeadPacket;
 import net.minecraft.network.protocol.game.ClientboundSetEntityDataPacket;
+import net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket;
 import net.minecraft.network.protocol.game.ClientboundHurtAnimationPacket;
 import net.minecraft.network.protocol.game.ClientboundEntityEventPacket;
 import net.minecraft.network.protocol.game.ClientboundTakeItemEntityPacket;
@@ -94,6 +95,10 @@ public final class NmsPacketFactory {
 
     public Packet<?> move(int entityId, short dx, short dy, short dz, byte yaw, byte pitch, boolean onGround) {
         return new ClientboundMoveEntityPacket.PosRot(entityId, dx, dy, dz, yaw, pitch, onGround);
+    }
+
+    public Packet<?> motion(int entityId, double vxPerTick, double vyPerTick, double vzPerTick) {
+        return new ClientboundSetEntityMotionPacket(entityId, new Vec3(vxPerTick, vyPerTick, vzPerTick));
     }
 
     public Packet<?> head(int entityId, byte yaw) {

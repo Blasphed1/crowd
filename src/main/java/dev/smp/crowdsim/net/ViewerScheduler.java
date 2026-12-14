@@ -349,9 +349,14 @@ public final class ViewerScheduler {
         boolean inCone = dot > 0.0 && dot * dot >= 0.4225 * distanceSquared * lookLengthSquared;
 
         boolean hunter = hunting(viewer, actors, slot, distanceSquared);
-        long cadence = hunter ? 1 : UpdateCadence.ticks(distanceSquared, inCone);
+        boolean airborne = (actors.flags[slot] & CrowdState.GLIDING) != 0
+                || actors.diveTimer[slot] > 0
+                || (actors.rocketBoostTicks[slot] & 0xff) > 0
+                || ((actors.flags[slot] & CrowdState.GROUNDED) == 0 && Math.abs(actors.vy[slot]) > 0.05f);
+        boolean smooth = hunter || airborne || viewer.visibleCount <= 128;
+        long cadence = smooth ? 1 : UpdateCadence.ticks(distanceSquared, inCone);
         if (tick - viewer.lastSentTick[slot] >= cadence
-                && (hunter || viewer.budget.canSpend(tick, PacketByteEstimator.MOVE_AND_HEAD_BYTES))) {
+                && (hunter || airborne || viewer.budget.canSpend(tick, PacketByteEstimator.MOVE_AND_HEAD_BYTES))) {
             viewer.updateEntityIds[viewer.updateCount++] = id;
             viewer.budget.spend(tick, PacketByteEstimator.MOVE_AND_HEAD_BYTES);
             viewer.lastSentTick[slot] = tick;
