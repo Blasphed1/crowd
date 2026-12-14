@@ -19,10 +19,16 @@ public final class EnvironmentRules {
         boolean cushioned = (contacts & (IN_WATER | COBWEB | ON_SLIME | CLIMBABLE)) != 0;
         if (water) state.fireTicks[slot] = 0;
         if (cushioned) state.fallDistance[slot] = 0.0f;
-        if ((contacts & COBWEB) != 0 && state.knockbackTicks[slot] > 0) {
-            state.knockbackVelocityX[slot] *= 0.25f;
-            state.knockbackVelocityZ[slot] *= 0.25f;
+        if ((contacts & COBWEB) != 0) {
+            state.flags[slot] |= CrowdState.IN_COBWEB;
+            state.flags[slot] &= ~CrowdState.SPRINTING;
             state.vy[slot] *= 0.05f;
+            if (state.knockbackTicks[slot] > 0) {
+                state.knockbackVelocityX[slot] *= 0.25f;
+                state.knockbackVelocityZ[slot] *= 0.25f;
+            }
+        } else {
+            state.flags[slot] &= ~CrowdState.IN_COBWEB;
         }
         if (state.windLaunch[slot] != 0.0 && state.landedFall[slot] > 0.0f) {
             state.landedFall[slot] = (float) Math.min(state.landedFall[slot],

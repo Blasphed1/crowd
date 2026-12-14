@@ -39,7 +39,7 @@ public final class HumanMovementKernel {
     private static final int WIND_RISE_TICKS = 5, WIND_LONGEST = 60, WIND_PAUSE_TICKS = 80;
     private static final double ROCKET_FROM = 5.0, ROCKET_TO = 48.0, ROCKET_HEIGHT = 14.0;
     private static final int ROCKET_CLIMB_TICKS = 30, ROCKET_LONGEST = 140, ROCKET_PAUSE_TICKS = 30;
-    private static final int BUFF_THROW_TICKS = 8, BUFF_PAUSE_TICKS = 6, BUFF_LASTS = 3000;
+    private static final int BUFF_THROW_TICKS = 6, BUFF_PAUSE_TICKS = 14;
     private static final double BUFF_WITHIN = 40.0;
     private static final double GUARD_LEASH = 18.0, GUARD_AT = 0.9;
     private static final int SPOKE_RANK = Profiles.Rank.SPOKE.ordinal() + 1;
@@ -407,46 +407,6 @@ public final class HumanMovementKernel {
         return slot;
     }
 
-    private boolean potUp(CrowdState in, CrowdState out, int actor) {
-        int throwing = in.buffTimer[actor];
-        if (throwing == 0) {
-            boolean free = in.buffsUsed[actor] < in.buffsCarried[actor] && in.knockbackTicks[actor] == 0
-                    && (in.flags[actor] & CrowdState.GROUNDED) != 0 && in.potTimer[actor] == 0
-                    && in.diveTimer[actor] <= 0 && in.windTimer[actor] == 0 && in.pearlTimer[actor] == 0
-                    && in.cartTimer[actor] <= 0 && in.health[actor] > POT_BELOW;
-            if (!free) return false;
-            int mask = in.buffMask[actor];
-            int kind = (mask & CrowdState.BUFF_STRENGTH) != 0 && in.strengthTicks[actor] == 0 ? CrowdState.BUFF_STRENGTH
-                    : (mask & CrowdState.BUFF_SPEED) != 0 && in.speedTicks[actor] == 0 ? CrowdState.BUFF_SPEED
-                    : (mask & CrowdState.BUFF_FIRE) != 0 && in.fireResistTicks[actor] == 0 ? CrowdState.BUFF_FIRE : 0;
-            if (kind == 0) return false;
-            out.buffTimer[actor] = BUFF_THROW_TICKS;
-            out.buffKind[actor] = (byte) kind;
-            out.damageEvents[actor] |= NpcDamage.EVENT_BUFF_DRAW;
-        } else if (throwing > 0) {
-            out.buffTimer[actor] = throwing > 1 ? throwing - 1 : -BUFF_PAUSE_TICKS;
-            if (throwing == 1) {
-                int kind = in.buffKind[actor];
-                if (kind == CrowdState.BUFF_STRENGTH) {
-                    out.strengthTicks[actor] = BUFF_LASTS;
-                    out.strengthAmplifier[actor] = 1;
-                } else if (kind == CrowdState.BUFF_SPEED) {
-                    out.speedTicks[actor] = BUFF_LASTS;
-                    out.speedAmplifier[actor] = 1;
-                } else {
-                    out.fireResistTicks[actor] = BUFF_LASTS;
-                }
-                out.buffsUsed[actor]++;
-                out.damageEvents[actor] |= NpcDamage.EVENT_POT;
-            }
-        } else {
-            out.buffTimer[actor] = throwing + 1;
-        }
-        out.flags[actor] &= ~(CrowdState.ATTACK_INTENT | CrowdState.SPRINTING | CrowdState.JUMP_REQUESTED);
-        out.vx[actor] = out.vz[actor] = 0.0f;
-        return true;
-    }
-
     private void updateActor(CrowdState in, CrowdState out, int actor, int activeCount, float dt, long tick,
                              CollisionWorldCache[] collisionWorlds, PlayerSnapshot players, int playerCount) {
         double normal = movementSpeed;
@@ -512,7 +472,26 @@ public final class HumanMovementKernel {
             return;
         }
 
-        if ((in.flags[actor] & CrowdState.PVP) != 0 && potUp(in, out, actor)) return;
+        boolean throwingBuff = false;
+        if ((in.flags[actor] & CrowdState.PVP) != 0) {
+            int timer = in.buffTimer[actor];
+            if (timer > 0) {
+                throwingBuff = true;
+                if (timer == 1) {
+                    if (in.pitch[actor] >= 60.0f) {
+                        out.buffTimer[actor] = -BUFF_PAUSE_TICKS;
+                        out.buffsUsed[actor]++;
+                        out.damageEvents[actor] |= NpcDamage.EVENT_BUFF_DRAW;
+                    } else {
+                        out.buffTimer[actor] = 1;
+                    }
+                } else {
+                    out.buffTimer[actor] = timer - 1;
+                }
+            } else if (timer < 0) {
+                out.buffTimer[actor] = timer + 1;
+            }
+        }
         if (underOrders(in.rank[actor])) {
             attend(in, out, actor, dt, collisionFor(in, actor, collisionWorlds), players, playerCount, tick);
             return;
@@ -599,22 +578,41 @@ public final class HumanMovementKernel {
             int timer = in.potTimer[actor];
             if (timer > 0) {
                 potting = true;
-                out.potTimer[actor] = (byte) (timer - 1);
                 if (timer == 1) {
-                    out.health[actor] = Math.min(NpcDamage.MAX_HEALTH, out.health[actor] + POT_HEAL);
-                    out.potsUsed[actor]++;
-                    out.damageEvents[actor] |= NpcDamage.EVENT_POT;
-                    out.potTimer[actor] = -POT_PAUSE_TICKS;
+                    if (in.pitch[actor] >= 60.0f) {
+                        out.potsUsed[actor]++;
+                        out.damageEvents[actor] |= NpcDamage.EVENT_POT_DRAW;
+                        out.potTimer[actor] = -14;
+                    } else {
+                        out.potTimer[actor] = 1;
+                    }
+                } else {
+                    out.potTimer[actor] = (byte) (timer - 1);
                 }
             } else if (timer < 0) {
                 out.potTimer[actor] = (byte) (timer + 1);
             } else if (in.health[actor] <= potBelow(in, actor) && in.potsUsed[actor] < allowance(in, actor, pots, in.potsCarried)) {
                 potting = true;
-                out.potTimer[actor] = POT_THROW_TICKS;
-                out.damageEvents[actor] |= NpcDamage.EVENT_POT_DRAW;
+                out.potTimer[actor] = 6;
             }
         }
-        if (potting) healing = false;
+        boolean buffing = throwingBuff;
+        if (pvpActor && !buffing && in.buffTimer[actor] == 0 && !potting && !healing
+                && (aware || hasCombatTarget) && in.knockbackTicks[actor] == 0
+                && (in.flags[actor] & CrowdState.GROUNDED) != 0
+                && in.diveTimer[actor] <= 0 && in.windTimer[actor] == 0 && in.pearlTimer[actor] == 0
+                && in.cartTimer[actor] <= 0 && in.health[actor] > POT_BELOW) {
+            int kind = (in.strengthTicks[actor] <= 20 || in.strengthAmplifier[actor] < 1) ? CrowdState.BUFF_STRENGTH
+                    : (in.speedTicks[actor] <= 20 || in.speedAmplifier[actor] < 1) ? CrowdState.BUFF_SPEED
+                    : (in.buffMask[actor] & CrowdState.BUFF_FIRE) != 0 && in.fireResistTicks[actor] <= 20
+                    ? CrowdState.BUFF_FIRE : 0;
+            if (kind != 0) {
+                buffing = true;
+                out.buffTimer[actor] = BUFF_THROW_TICKS;
+                out.buffKind[actor] = (byte) kind;
+            }
+        }
+        if (potting || buffing) healing = false;
         double apart = aware ? Math.sqrt(distanceSquared(in.x[actor], in.z[actor], foundTargetX, foundTargetZ))
                 : Double.MAX_VALUE;
         boolean carting = false;
@@ -917,7 +915,7 @@ public final class HumanMovementKernel {
             if (pearlSlot >= 0) desiredSlot = pearlSlot;
             draw = 0;
         }
-        if (potting) {
+        if (potting || buffing) {
             int potionSlot = findItemKind(in, actor, ItemKinds.POTION);
             if (potionSlot >= 0) desiredSlot = potionSlot;
             draw = 0;
@@ -927,7 +925,7 @@ public final class HumanMovementKernel {
             desiredSlot = maceSlot;
             draw = 0;
         }
-        if (held != desiredSlot && (hasCombatTarget || healing || potting || throwing || drawing)) {
+        if (held != desiredSlot && (hasCombatTarget || healing || potting || buffing || throwing || drawing)) {
             out.hotbarSlot[actor] = (byte) desiredSlot;
             out.dirtyEquipmentMask[actor] |= 1;
 
@@ -959,7 +957,7 @@ public final class HumanMovementKernel {
         if (toCover) {
             out.itemUseState[actor] = 0;
             out.itemUseTicks[actor] = 0;
-        } else if (potting) {
+        } else if (potting || buffing) {
             out.itemUseState[actor] = 0;
             out.itemUseTicks[actor] = 0;
         } else if (healing) {
@@ -1049,7 +1047,35 @@ public final class HumanMovementKernel {
             }
         }
 
-        if (potting) out.desiredPitch[actor] = 90.0f;
+        if (in.digTimer[actor] > 0) {
+            double aimX = in.digX[actor] + 0.5 - in.x[actor];
+            double aimY = in.digY[actor] + 0.5 - (in.y[actor] + 1.62);
+            double aimZ = in.digZ[actor] + 0.5 - in.z[actor];
+            double flat = Math.hypot(aimX, aimZ);
+            if (flat > 1.0e-4) out.desiredYaw[actor] = (float) Math.toDegrees(Math.atan2(-aimX, aimZ));
+            out.desiredPitch[actor] = (float) -Math.toDegrees(Math.atan2(aimY, Math.max(1.0e-4, flat)));
+        } else if (in.pillarTimer[actor] > 0) {
+            out.desiredPitch[actor] = 86.0f;
+        } else if (crystalling) {
+            double aimX = out.crystalX[actor] - in.x[actor];
+            double aimY = out.crystalY[actor] + 0.5 - (in.y[actor] + 1.62);
+            double aimZ = out.crystalZ[actor] - in.z[actor];
+            double flat = Math.hypot(aimX, aimZ);
+            if (flat > 1.0e-4) out.desiredYaw[actor] = (float) Math.toDegrees(Math.atan2(-aimX, aimZ));
+            out.desiredPitch[actor] = (float) -Math.toDegrees(Math.atan2(aimY, Math.max(1.0e-4, flat)));
+        } else if (carting) {
+            double aimX = out.cartX[actor] - in.x[actor];
+            double aimY = out.cartY[actor] + 0.25 - (in.y[actor] + 1.62);
+            double aimZ = out.cartZ[actor] - in.z[actor];
+            double flat = Math.hypot(aimX, aimZ);
+            if (flat > 1.0e-4) out.desiredYaw[actor] = (float) Math.toDegrees(Math.atan2(-aimX, aimZ));
+            out.desiredPitch[actor] = (float) -Math.toDegrees(Math.atan2(aimY, Math.max(1.0e-4, flat)));
+        } else if (potting || buffing) {
+            out.desiredPitch[actor] = 86.0f;
+        } else if ((in.flags[actor] & CrowdState.GROUNDED) == 0 && in.vy[actor] < -0.35f
+                && findItemKind(in, actor, ItemKinds.BUCKET) >= 0) {
+            out.desiredPitch[actor] = 86.0f;
+        }
 
         float targetYaw = out.desiredYaw[actor];
         float targetPitch = out.desiredPitch[actor];
@@ -1329,6 +1355,11 @@ public final class HumanMovementKernel {
                 moveX *= slow / pace;
                 moveZ *= slow / pace;
             }
+        }
+        if ((in.flags[actor] & CrowdState.IN_COBWEB) != 0) {
+            out.flags[actor] &= ~CrowdState.SPRINTING;
+            moveX *= 0.25;
+            moveZ *= 0.25;
         }
 
         boolean redirected = false;
@@ -1995,11 +2026,12 @@ public final class HumanMovementKernel {
 
     private static void fly(CollisionWorldCache collision, CrowdState in, CrowdState out, int actor,
                             double inputX, double inputZ, double kept) {        boolean wasGrounded = (in.flags[actor] & CrowdState.GROUNDED) != 0;
-        double vy = in.vy[actor];
+        boolean inWeb = (in.flags[actor] & CrowdState.IN_COBWEB) != 0;
+        double vy = in.vy[actor] * (inWeb ? 0.05 : 1.0);
         double acceleration = (wasGrounded && vy <= 0.0 ? 0.098 : 0.0196)
                 * ((in.flags[actor] & CrowdState.SPRINTING) != 0 ? 1.3 : 1.0);
-        double vx = in.knockbackVelocityX[actor] * kept + inputX * acceleration;
-        double vz = in.knockbackVelocityZ[actor] * kept + inputZ * acceleration;
+        double vx = (in.knockbackVelocityX[actor] * kept + inputX * acceleration) * (inWeb ? 0.25 : 1.0);
+        double vz = (in.knockbackVelocityZ[actor] * kept + inputZ * acceleration) * (inWeb ? 0.25 : 1.0);
         boolean inWater = collision != null && collision.isFluid(floorBlock(in.x[actor]),
                 floorBlock(in.y[actor] + 0.4), floorBlock(in.z[actor]));
 
@@ -2008,10 +2040,11 @@ public final class HumanMovementKernel {
         if (out.x[actor] == in.x[actor]) vx = 0.0;
         if (out.z[actor] == in.z[actor]) vz = 0.0;
         if (vy > 0.0 && out.y[actor] == in.y[actor]) vy = 0.0;
-        double drag = inWater ? 0.8 : grounded ? 0.546 : 0.91;
+        double drag = inWeb ? 0.25 : inWater ? 0.8 : grounded ? 0.546 : 0.91;
         vx *= drag;
         vz *= drag;
-        vy = grounded ? 0.0 : inWater ? vy * 0.8 - 0.005 : (vy - 0.08) * 0.98;
+        vy = grounded ? 0.0 : inWeb ? Math.max(-0.025, (vy - 0.08) * 0.05)
+                : inWater ? vy * 0.8 - 0.005 : (vy - 0.08) * 0.98;
         out.vy[actor] = (float) vy;
         trackFall(collision, in, out, actor);
 

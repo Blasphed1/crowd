@@ -197,7 +197,23 @@ public final class LoadoutRegistry {
         for (int i = 0; i < pack.length; i++) pack[i] = bakeItem(definition.pack[i], false);
         kit.pack = pack;
         kit.supplies = Supplies.of(new ItemStack[] {armor[4]}, hotbar, pack);
+        kit.initMaxDigTools();
         return kit;
+    }
+
+    private static ItemStack maxedTool(Material material, boolean sharp) {
+        org.bukkit.inventory.ItemStack item = new org.bukkit.inventory.ItemStack(material, 1);
+        ItemMeta meta = item.getItemMeta();
+        Enchantment eff = Registry.ENCHANTMENT.get(namespacedKey("efficiency"));
+        Enchantment unb = Registry.ENCHANTMENT.get(namespacedKey("unbreaking"));
+        if (eff != null) meta.addEnchant(eff, 5, true);
+        if (unb != null) meta.addEnchant(unb, 3, true);
+        if (sharp) {
+            Enchantment sh = Registry.ENCHANTMENT.get(namespacedKey("sharpness"));
+            if (sh != null) meta.addEnchant(sh, 5, true);
+        }
+        item.setItemMeta(meta);
+        return CraftItemStack.asNMSCopy(item);
     }
 
     private static int enchantLevel(ItemDefinition item, String enchantment) {
@@ -417,6 +433,7 @@ public final class LoadoutRegistry {
         private boolean freezeImmune, shield;
         private Supplies supplies = new Supplies();
         private ItemStack[] pack;
+        private ItemStack[] digTools = new ItemStack[0];
         private final String name;
         private final ItemStack[] armor, hotbar;
         private final String skinTexture, skinSignature;
@@ -447,6 +464,7 @@ public final class LoadoutRegistry {
         public String skinSignature() { return skinSignature; }
         public int hotbarSize() { return hotbar.length; }
         public ItemStack hotbarItem(int slot) { return hotbar[slot]; }
+        public int packSize() { return pack == null ? 0 : pack.length; }
 
         public ItemStack packItem(int slot) { return pack[slot]; }
         public byte hotbarItemKind(int slot) { return hotbarItemKinds[slot]; }
@@ -472,5 +490,14 @@ public final class LoadoutRegistry {
         public int fireAspectLevel(int hotbarSlot) { return fireAspectLevel[hotbarSlot] & 0xff; }
         public int knockbackLevel(int hotbarSlot) { return knockbackLevel[hotbarSlot] & 0xff; }
         public int sweepingEdgeLevel(int hotbarSlot) { return sweepingEdgeLevel[hotbarSlot] & 0xff; }
+        public ItemStack[] digTools() { return digTools; }
+
+        void initMaxDigTools() {
+            this.digTools = new ItemStack[] {
+                    maxedTool(Material.NETHERITE_PICKAXE, false),
+                    maxedTool(Material.NETHERITE_SHOVEL, false),
+                    maxedTool(Material.NETHERITE_AXE, true)
+            };
+        }
     }
 }

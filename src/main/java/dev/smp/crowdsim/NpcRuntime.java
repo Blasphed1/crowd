@@ -144,6 +144,7 @@ public final class NpcRuntime {
     private final byte[] digLastStage;
     private final int[] digTargetX, digTargetY, digTargetZ;
     private final byte[] digPrevHotbar;
+    private final boolean[] digShowingTool;
     private final EnvironmentSampler environment = new EnvironmentSampler();
     private final ServerLevel[] levels = new ServerLevel[64];
     private final PlayerMelee melee = new PlayerMelee(this);
@@ -267,6 +268,7 @@ public final class NpcRuntime {
         digTargetZ = new int[capacity];
         digPrevHotbar = new byte[capacity];
         java.util.Arrays.fill(digPrevHotbar, (byte) -1);
+        digShowingTool = new boolean[capacity];
 
         tierMix = configuredMix("skill.tiers", DEFAULT_TIERS);
         nullTierMix = configuredMix("skill.null-tiers", DEFAULT_NULL_TIERS);
@@ -454,50 +456,62 @@ public final class NpcRuntime {
     }
 
     private void throwBuff(CrowdState state, int slot) {
-        var type = switch (state.buffKind[slot]) {
+        var nmsType = switch (state.buffKind[slot]) {
             case CrowdState.BUFF_STRENGTH -> net.minecraft.world.item.alchemy.Potions.STRONG_STRENGTH;
             case CrowdState.BUFF_SPEED -> net.minecraft.world.item.alchemy.Potions.STRONG_SWIFTNESS;
-            default -> net.minecraft.world.item.alchemy.Potions.FIRE_RESISTANCE;
+            default -> net.minecraft.world.item.alchemy.Potions.LONG_FIRE_RESISTANCE;
         };
-        var potion = net.minecraft.world.item.alchemy.PotionContents.createItemStack(
-                net.minecraft.world.item.Items.SPLASH_POTION, type);
-        int bottle = 1_400_000_000 + (pearlIds++ & 0xffff);
-        double x = state.x[slot], y = state.y[slot] + 1.9, z = state.z[slot];
-        Vec3 velocity = new Vec3(state.vx[slot] / 20.0, 0.0, state.vz[slot] / 20.0);
-        int id = state.entityId[slot];
-        for (int v = 0; v < MAX_VIEWERS; v++) {
-            Player viewer = viewers[v];
-            if (viewer == null || !viewer.isOnline() || viewerStates[v] == null
-                    || !viewerStates[v].isVisible(slot, id)) continue;
-            send(viewer, packets.mainHand(id, potion));
-            send(viewer, packets.swing(id));
-            if (!mayShowEffect(v, state, slot)) continue;
-            send(viewer, packets.potion(bottle, x, y, z, velocity));
-            send(viewer, packets.thrownItem(bottle, potion));
-        }
-        pearlsInFlight.add(new long[] {bottle, tick + 8});
+        org.bukkit.potion.PotionType bukkitType = switch (state.buffKind[slot]) {
+            case CrowdState.BUFF_STRENGTH -> org.bukkit.potion.PotionType.STRONG_STRENGTH;
+            case CrowdState.BUFF_SPEED -> org.bukkit.potion.PotionType.STRONG_SWIFTNESS;
+            default -> org.bukkit.potion.PotionType.LONG_FIRE_RESISTANCE;
+        };
+        launchSplashPotion(state, slot, nmsType, bukkitType);
     }
 
     private void throwPotion(CrowdState state, int slot) {
-        var potion = net.minecraft.world.item.alchemy.PotionContents.createItemStack(
-                net.minecraft.world.item.Items.SPLASH_POTION, net.minecraft.world.item.alchemy.Potions.STRONG_HEALING);
-        int bottle = 1_400_000_000 + (pearlIds++ & 0xffff);
-        double x = state.x[slot], y = state.y[slot] + 1.9, z = state.z[slot];
+        launchSplashPotion(state, slot, net.minecraft.world.item.alchemy.Potions.STRONG_HEALING,
+                org.bukkit.potion.PotionType.STRONG_HEALING);
+    }
 
-        Vec3 velocity = new Vec3(state.vx[slot] / 20.0, 0.0, state.vz[slot] / 20.0);
+    private void launchSplashPotion(CrowdState state, int slot,
+                                    net.minecraft.core.Holder<net.minecraft.world.item.alchemy.Potion> nmsType,
+                                    org.bukkit.potion.PotionType bukkitType) {
+        org.bukkit.World world = terrain.worldAt(state.worldIndex[slot]);
+        if (world == null) return;
+        var nmsPotion = net.minecraft.world.item.alchemy.PotionContents.createItemStack(
+                net.minecraft.world.item.Items.SPLASH_POTION, nmsType);
+        org.bukkit.inventory.ItemStack bukkitPotion = new org.bukkit.inventory.ItemStack(org.bukkit.Material.SPLASH_POTION);
+        if (bukkitPotion.getItemMeta() instanceof org.bukkit.inventory.meta.PotionMeta meta) {
+            meta.setBasePotionType(bukkitType);
+            bukkitPotion.setItemMeta(meta);
+        }
         int id = state.entityId[slot];
         for (int v = 0; v < MAX_VIEWERS; v++) {
             Player viewer = viewers[v];
             if (viewer == null || !viewer.isOnline() || viewerStates[v] == null
                     || !viewerStates[v].isVisible(slot, id)) continue;
-            send(viewer, packets.mainHand(id, potion));
+            send(viewer, packets.mainHand(id, nmsPotion));
             send(viewer, packets.swing(id));
-
-            if (!mayShowEffect(v, state, slot)) continue;
-            send(viewer, packets.potion(bottle, x, y, z, velocity));
-            send(viewer, packets.thrownItem(bottle, potion));
         }
-        pearlsInFlight.add(new long[] {bottle, tick + HumanMovementKernel.POT_THROW_TICKS});
+        handsToRestore.add(new long[] {slot, id, tick + 6});
+
+        float throwPitch = Math.max(70.0f, state.pitch[slot]);
+        double yawRad = Math.toRadians(state.yaw[slot]);
+        double pitchRad = Math.toRadians(throwPitch);
+        double cosPitch = Math.cos(pitchRad);
+        double speed = 0.5;
+        org.bukkit.Location spawnAt = new org.bukkit.Location(
+                world, state.x[slot], state.y[slot] + 1.45, state.z[slot], state.yaw[slot], throwPitch);
+        org.bukkit.util.Vector velocity = new org.bukkit.util.Vector(
+                -Math.sin(yawRad) * cosPitch * speed + state.vx[slot] / 20.0 * 0.5,
+                -Math.sin(pitchRad) * speed - 0.05,
+                Math.cos(yawRad) * cosPitch * speed + state.vz[slot] / 20.0 * 0.5);
+        world.spawn(spawnAt, org.bukkit.entity.SplashPotion.class, entity -> {
+            entity.setItem(bukkitPotion);
+            entity.setVelocity(velocity);
+        });
+        world.playSound(spawnAt, org.bukkit.Sound.ENTITY_SPLASH_POTION_THROW, 0.5f, 1.0f);
     }
 
     private void restoreHand(CrowdState state, int slot) {
@@ -522,6 +536,10 @@ public final class NpcRuntime {
             if ((state.hotbarSlot[slot] & 0xff) != (prev & 0xff)) {
                 setDigHotbar(state, slot, prev & 0xff);
             }
+        }
+        if (digShowingTool[slot]) {
+            digShowingTool[slot] = false;
+            restoreHand(state, slot);
         }
     }
 
@@ -578,6 +596,9 @@ public final class NpcRuntime {
             clearDigProgress(state, slot);
             return;
         }
+        if (!isLookingAtBlock(state, slot, x, y, z, 0.72)) {
+            return;
+        }
         org.bukkit.block.Block block = world.getBlockAt(x, y, z);
         org.bukkit.Material type = block.getType();
         if (type.isAir() || block.isLiquid()) {
@@ -603,13 +624,14 @@ public final class NpcRuntime {
             return;
         }
 
-        // Select the fastest tool from the NPC's hotbar while mining.
+        // Select the fastest tool from hotbar, kit inventory, or guaranteed maxed digging tools.
         LoadoutRegistry.Kit kit = actorKits[slot];
         int currentHotbar = state.hotbarSlot[slot] & 0xff;
         net.minecraft.world.item.ItemStack heldStack = kit == null
                 ? net.minecraft.world.item.ItemStack.EMPTY : kit.hotbarItem(currentHotbar);
         if (kit != null) {
             int bestHotbar = currentHotbar;
+            net.minecraft.world.item.ItemStack bestTool = heldStack;
             float bestSpeed = heldStack.getDestroySpeed(nmsState);
             int bestEff = efficiencyLevel(heldStack);
             float bestScore = bestSpeed + (bestEff > 0 && bestSpeed > 1.0f ? bestEff * bestEff + 1.0f : 0.0f);
@@ -622,12 +644,44 @@ public final class NpcRuntime {
                 if (score > bestScore + 0.01f) {
                     bestScore = score;
                     bestHotbar = h;
-                    heldStack = cand;
+                    bestTool = cand;
                 }
             }
-            if (bestHotbar != currentHotbar) {
-                if (digPrevHotbar[slot] < 0) digPrevHotbar[slot] = (byte) currentHotbar;
-                setDigHotbar(state, slot, bestHotbar);
+            for (int p = 0; p < kit.packSize(); p++) {
+                net.minecraft.world.item.ItemStack cand = kit.packItem(p);
+                if (cand == null || cand.isEmpty()) continue;
+                float s = cand.getDestroySpeed(nmsState);
+                int eff = efficiencyLevel(cand);
+                float score = s + (eff > 0 && s > 1.0f ? eff * eff + 1.0f : 0.0f);
+                if (score > bestScore + 0.01f) {
+                    bestScore = score;
+                    bestHotbar = -1;
+                    bestTool = cand;
+                }
+            }
+            for (net.minecraft.world.item.ItemStack cand : kit.digTools()) {
+                if (cand == null || cand.isEmpty()) continue;
+                float s = cand.getDestroySpeed(nmsState);
+                int eff = efficiencyLevel(cand);
+                float score = s + (eff > 0 && s > 1.0f ? eff * eff + 1.0f : 0.0f);
+                if (score > bestScore + 0.01f) {
+                    bestScore = score;
+                    bestHotbar = -1;
+                    bestTool = cand;
+                }
+            }
+            heldStack = bestTool;
+            if (bestHotbar >= 0) {
+                if (bestHotbar != currentHotbar) {
+                    if (digPrevHotbar[slot] < 0) digPrevHotbar[slot] = (byte) currentHotbar;
+                    setDigHotbar(state, slot, bestHotbar);
+                }
+                digShowingTool[slot] = false;
+            } else {
+                if (!digShowingTool[slot]) {
+                    showInHand(state, slot, bestTool);
+                    digShowingTool[slot] = true;
+                }
             }
         }
 
@@ -659,6 +713,10 @@ public final class NpcRuntime {
                 digPrevHotbar[slot] = -1;
                 setDigHotbar(state, slot, restore);
             }
+            if (digShowingTool[slot]) {
+                digShowingTool[slot] = false;
+                restoreHand(state, slot);
+            }
             return;
         }
 
@@ -678,7 +736,8 @@ public final class NpcRuntime {
         org.bukkit.World world = terrain.worldAt(state.worldIndex[slot]);
         if (world == null) return;
         int x = state.digX[slot], y = state.digY[slot], z = state.digZ[slot];
-        if (!hasVanillaReachAndLos(state.x[slot], state.y[slot] + 1.62, state.z[slot], world, x, y, z, VANILLA_PLACE_REACH)) return;
+        if (!hasVanillaReachAndLos(state.x[slot], state.y[slot] + 1.62, state.z[slot], world, x, y, z, VANILLA_PLACE_REACH)
+                || !isLookingAtBlock(state, slot, x, y, z, 0.72)) return;
         org.bukkit.block.Block block = world.getBlockAt(x, y, z);
         org.bukkit.Material type = block.getType();
         if (type.isAir()) return;
@@ -699,7 +758,7 @@ public final class NpcRuntime {
 
     private void placePillar(CrowdState state, int slot) {
         org.bukkit.World world = terrain.worldAt(state.worldIndex[slot]);
-        if (world == null) return;
+        if (world == null || state.pitch[slot] < 45.0f) return;
         int x = (int) Math.floor(state.pillarX[slot]), y = (int) Math.floor(state.pillarY[slot]),
                 z = (int) Math.floor(state.pillarZ[slot]);
         if (!canPlaceBlockAt(state, slot, world, x, y, z, true)) return;
@@ -1258,6 +1317,11 @@ public final class NpcRuntime {
 
     private void showInHand(CrowdState state, int slot, org.bukkit.Material material) {
         var item = org.bukkit.craftbukkit.inventory.CraftItemStack.asNMSCopy(new org.bukkit.inventory.ItemStack(material));
+        forViewersOf(state, slot, viewer -> send(viewer, packets.mainHand(state.entityId[slot], item)));
+    }
+
+    private void showInHand(CrowdState state, int slot, net.minecraft.world.item.ItemStack stack) {
+        var item = ActorLoadoutPackets.shown(stack, glint);
         forViewersOf(state, slot, viewer -> send(viewer, packets.mainHand(state.entityId[slot], item)));
     }
 
@@ -2662,6 +2726,7 @@ public final class NpcRuntime {
         java.util.Arrays.fill(digProgress, 0.0f);
         java.util.Arrays.fill(digLastStage, (byte) -1);
         java.util.Arrays.fill(digPrevHotbar, (byte) -1);
+        java.util.Arrays.fill(digShowingTool, false);
         names.clear();
     }
 
@@ -3059,10 +3124,26 @@ public final class NpcRuntime {
         return false;
     }
 
+    private static boolean isLookingAtBlock(CrowdState state, int slot, double bx, double by, double bz, double minDot) {
+        double dx = (bx + 0.5) - state.x[slot];
+        double dy = (by + 0.5) - (state.y[slot] + 1.62);
+        double dz = (bz + 0.5) - state.z[slot];
+        double dist = Math.sqrt(dx * dx + dy * dy + dz * dz);
+        if (dist < 1.0e-4) return true;
+        double yawRad = Math.toRadians(state.yaw[slot]);
+        double pitchRad = Math.toRadians(state.pitch[slot]);
+        double cosPitch = Math.cos(pitchRad);
+        double lookX = -Math.sin(yawRad) * cosPitch;
+        double lookY = -Math.sin(pitchRad);
+        double lookZ = Math.cos(yawRad) * cosPitch;
+        return (dx * lookX + dy * lookY + dz * lookZ) / dist >= minDot;
+    }
+
     private boolean canPlaceBlockAt(CrowdState state, int slot, org.bukkit.World world,
                                     int bx, int by, int bz, boolean requireSupport) {
         double eyeX = state.x[slot], eyeY = state.y[slot] + 1.62, eyeZ = state.z[slot];
         if (!hasVanillaReachAndLos(eyeX, eyeY, eyeZ, world, bx, by, bz, VANILLA_PLACE_REACH)) return false;
+        if (!isLookingAtBlock(state, slot, bx, by, bz, 0.70)) return false;
         return !requireSupport || hasAdjacentSupport(world, bx, by, bz);
     }
 

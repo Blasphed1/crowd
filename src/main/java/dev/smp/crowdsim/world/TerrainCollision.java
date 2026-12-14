@@ -31,17 +31,28 @@ public final class TerrainCollision {
 
         double support = findSupport(world, x, y, z, y - 0.08, y + 0.02);
         boolean grounded = support != Double.NEGATIVE_INFINITY && verticalVelocity <= 0.0;
+        if (world != null && collides(world, x, y, z)) {
+            double[] fixed = dePenetrate(world, x, y, z);
+            x = fixed[0];
+            z = fixed[1];
+        }
         boolean consumeJump = jumpRequested && grounded;
         if (grounded) {
             y = support;
             verticalVelocity = 0.0;
         }
+        boolean inWeb = (in.flags[actor] & CrowdState.IN_COBWEB) != 0;
         double jumpSpeed = JUMP_SPEED + (in.jumpBoostTicks[actor] > 0 ? 2.0 * (in.jumpBoostAmplifier[actor] + 1) : 0.0);
         boolean jumped = false;
         if (jumpRequested && grounded && (world == null || !collides(world, x, y + 0.05, z))) {
-            verticalVelocity = jumpSpeed;
+            verticalVelocity = inWeb ? jumpSpeed * 0.05 : jumpSpeed;
             grounded = false;
             jumped = true;
+        }
+        if (inWeb) {
+            desiredVx *= 0.25f;
+            desiredVz *= 0.25f;
+            verticalVelocity *= 0.05;
         }
         if (inWater) {
             verticalVelocity = Math.min(2.4, verticalVelocity + 5.0 * frame);
@@ -131,7 +142,9 @@ public final class TerrainCollision {
 
         if (!grounded && !inWater) {
             double airDrag = Math.pow(0.98, frame * 20.0);
-            if (in.slowFallingTicks[actor] > 0 && verticalVelocity <= 0.0) {
+            if (inWeb) {
+                verticalVelocity = Math.max(-0.5, (verticalVelocity - GRAVITY * frame) * 0.05);
+            } else if (in.slowFallingTicks[actor] > 0 && verticalVelocity <= 0.0) {
                 verticalVelocity = Math.max(-2.5, (verticalVelocity - (GRAVITY * 0.25) * frame) * airDrag);
             } else {
                 verticalVelocity = Math.max(-TERMINAL_SPEED, (verticalVelocity - GRAVITY * frame) * airDrag);
@@ -230,13 +243,30 @@ public final class TerrainCollision {
                 for (int blockY = maxBlockY; blockY >= minBlockY; blockY--) {
                     double blockTop = blockY + 1.0;
                     if (blockTop >= lowerTop - EPSILON && blockTop <= upperTop + EPSILON
-                            && world.isSolid(blockX, blockY, blockZ) && blockTop > highest) {
+                            && world.isSolid(blockX, blockY, blockZ)
+                            && !world.isSolid(blockX, blockY + 1, blockZ)
+                            && blockTop > highest) {
                         highest = blockTop;
                     }
                 }
             }
         }
         return highest;
+    }
+
+    private static final double[] DEPEN_DIRS = {1, 0, -1, 0, 0, 1, 0, -1, 1, 1, 1, -1, -1, 1, -1, -1};
+
+    private static double[] dePenetrate(CollisionWorldCache world, double x, double y, double z) {
+        for (double dist = 0.06; dist <= 0.36; dist += 0.06) {
+            for (int i = 0; i < DEPEN_DIRS.length; i += 2) {
+                double nx = x + DEPEN_DIRS[i] * dist;
+                double nz = z + DEPEN_DIRS[i + 1] * dist;
+                if (!collides(world, nx, y, nz)) {
+                    return new double[] {nx, nz};
+                }
+            }
+        }
+        return new double[] {x, z};
     }
 
     private static boolean collides(CollisionWorldCache world, double x, double y, double z) {
