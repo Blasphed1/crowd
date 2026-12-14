@@ -1361,6 +1361,33 @@ public final class HumanMovementKernel {
             moveX *= 0.25;
             moveZ *= 0.25;
         }
+        double rawMoveLen = Math.hypot(moveX, moveZ);
+        if (rawMoveLen > 1.0e-5) {
+            double yawRad = Math.toRadians(out.yaw[actor]);
+            double fwdX = -Math.sin(yawRad);
+            double fwdZ = Math.cos(yawRad);
+            double rightX = -fwdZ;
+            double rightZ = fwdX;
+            double forward = moveX * fwdX + moveZ * fwdZ;
+            double right = moveX * rightX + moveZ * rightZ;
+            if (forward <= 0.0 || forward / rawMoveLen < 0.78) {
+                out.flags[actor] &= ~CrowdState.SPRINTING;
+            }
+            boolean webSlow = (in.flags[actor] & CrowdState.IN_COBWEB) != 0;
+            double webScale = webSlow ? 0.25 : 1.0;
+            double maxForward = ((out.flags[actor] & CrowdState.SPRINTING) != 0 ? SPRINT_SPEED : WALK_SPEED)
+                    * movementSpeed * webScale;
+            double maxSide = WALK_SPEED * 0.72 * movementSpeed * webScale;
+            double maxBack = WALK_SPEED * 0.65 * movementSpeed * webScale;
+            double maxAxial = forward >= 0.0 ? maxForward : maxBack;
+            double norm = Math.hypot(forward / Math.max(0.01, maxAxial), right / Math.max(0.01, maxSide));
+            if (norm > 1.0) {
+                forward /= norm;
+                right /= norm;
+            }
+            moveX = fwdX * forward + rightX * right;
+            moveZ = fwdZ * forward + rightZ * right;
+        }
 
         boolean redirected = false;
         double wanted = Math.sqrt(moveX * moveX + moveZ * moveZ);
@@ -1535,16 +1562,6 @@ public final class HumanMovementKernel {
                 && distance <= meleeReach + 0.6 && out.itemUseState[actor] == 0) {
             out.flags[actor] |= CrowdState.JUMP_REQUESTED;
             out.flags[actor] &= ~CrowdState.SPRINTING;
-        }
-        double pace = Math.hypot(out.vx[actor], out.vz[actor]);
-        if (!drawing && grounded && !knocked && !redirected && pace > 4.0
-                && (out.flags[actor] & CrowdState.SPRINTING) != 0
-                && (!hasCombatTarget || distance > HOP_FROM)
-                && out.itemUseState[actor] == 0
-                && Math.floorMod(in.entityId[actor] * 31L + tick, hasCombatTarget ? 6L : 14L) == 0L
-                && (collision == null || Footing.safe(collision, in.x[actor], in.y[actor], in.z[actor],
-                out.vx[actor] / pace, out.vz[actor] / pace, HOP_REACH, false))) {
-            out.flags[actor] |= CrowdState.JUMP_REQUESTED;
         }
         boolean rising = !grounded && !knocked && out.vy[actor] > 0.0f;
         if (hasCombatTarget && !healing && !potting && !carting && !crystalling && !regearing && !feinting
@@ -1945,12 +1962,6 @@ public final class HumanMovementKernel {
                             PlayerSnapshot players, int playerCount, boolean busy, boolean redirected) {        int habits = in.habits[actor];
         long clock = tick + in.entityId[actor] * 17L;
         double speed = Math.hypot(out.vx[actor], out.vz[actor]);
-        if ((habits & Habits.HOP) != 0 && speed > 3.0 && !redirected && out.itemUseState[actor] == 0
-                && out.knockbackTicks[actor] == 0 && (out.flags[actor] & CrowdState.GROUNDED) != 0
-                && Math.floorMod(clock, 12L) == 0L && (collision == null || Footing.safe(collision, in.x[actor],
-                in.y[actor], in.z[actor], out.vx[actor] / speed, out.vz[actor] / speed, HOP_REACH, false))) {
-            out.flags[actor] |= CrowdState.JUMP_REQUESTED;
-        }
         if (busy) return;
         if ((habits & Habits.CROUCH_SPAM) != 0) {
 
