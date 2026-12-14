@@ -8,7 +8,8 @@ public final class NpcDamage {
             EVENT_RESPAWN = 16, EVENT_POT = 32, EVENT_PEARL = 64, EVENT_PEARL_LAND = 128, EVENT_CART = 256, EVENT_POT_DRAW = 512, EVENT_BOW_DRAW = 1024, EVENT_SHOOT = 2048, EVENT_PILLAR = 4096,
             EVENT_CRYSTAL = 8192, EVENT_CRYSTAL_BLAST = 16384, EVENT_WIND = 32768, EVENT_SMASH = 65536,
             EVENT_ROCKET = 131072, EVENT_BUFF_DRAW = 262144, EVENT_CREEPER = 524288, EVENT_WEB = 1_048_576, EVENT_DIG = 2_097_152,
-            EVENT_CRIT = 4_194_304, EVENT_SWEEP = 8_388_608, EVENT_POT_HOLD = 16_777_216, EVENT_WIND_THROW = 33_554_432;
+            EVENT_CRIT = 4_194_304, EVENT_SWEEP = 8_388_608, EVENT_POT_HOLD = 16_777_216, EVENT_WIND_THROW = 33_554_432,
+            EVENT_ARMOR_BREAK = 67_108_864;
 
     public static final int EXTERNAL = -2;
     public static final float MAX_HEALTH = 20.0f;
@@ -47,6 +48,9 @@ public final class NpcDamage {
         state.damageKind[slot] = (byte) kind.ordinal();
         state.attackerSlot[slot] = attackerSlot;
         float damage = mitigate(state, slot, kind, effective, breachLevel);
+        if (!immune && !kind.bypassesArmor() && state.armorBreakable[slot] != 0 && amount > 0.0f) {
+            damageArmor(state, slot, amount);
+        }
         float absorbed = Math.min(state.absorption[slot], damage);
         state.absorption[slot] -= absorbed;
         state.health[slot] = Math.max(0.0f, state.health[slot] - (damage - absorbed));
@@ -73,6 +77,40 @@ public final class NpcDamage {
         state.damageEvents[slot] |= EVENT_DEATH;
         state.fireTicks[slot] = 0;
         return immune ? DIFFERENCE : KILLED;
+    }
+
+    private static void damageArmor(CrowdState state, int slot, float rawAmount) {
+        int units = Math.max(1, (int) Math.floor(rawAmount / 4.0f));
+        for (int piece = 0; piece < 4; piece++) {
+            if ((state.armorBrokenMask[slot] & (1 << piece)) != 0) continue;
+            int idx = slot * 4 + piece;
+            int dur = state.armorDurability[idx];
+            if (dur <= 0) continue;
+            int unb = state.armorUnbreaking[idx] & 0xff;
+            int lost = 0;
+            if (unb == 0) {
+                lost = units;
+            } else {
+                int threshold = Math.round((0.6f + 0.4f / (unb + 1)) * 256.0f);
+                int seed = state.entityId[slot] * 31 + slot * 7 + piece * 13 + dur * 17;
+                for (int u = 0; u < units; u++) {
+                    int h = seed + u * 29;
+                    h = (h ^ (h >>> 16)) * 0x45d9f3b;
+                    h ^= (h >>> 16);
+                    if ((h & 0xff) < threshold) lost++;
+                }
+            }
+            if (lost <= 0) continue;
+            dur -= lost;
+            if (dur <= 0) {
+                state.armorDurability[idx] = 0;
+                state.armorBrokenMask[slot] |= (byte) (1 << piece);
+                state.armorJustBrokeMask[slot] |= (byte) (1 << piece);
+                state.damageEvents[slot] |= EVENT_ARMOR_BREAK;
+            } else {
+                state.armorDurability[idx] = (short) dur;
+            }
+        }
     }
 
     private static float mitigate(CrowdState state, int slot, DamageKind kind, float damage, int breachLevel) {
@@ -218,6 +256,8 @@ public final class NpcDamage {
         state.resistanceTicks[slot] = 0;
         state.resistanceAmplifier[slot] = 0;
         state.shieldDisabledTicks[slot] = 0;
+        state.armorBrokenMask[slot] = 0;
+        state.armorJustBrokeMask[slot] = 0;
         state.cloudCooldown[slot] = 0;
         state.pathTicks[slot] = 0;
         state.stuckTicks[slot] = 0;

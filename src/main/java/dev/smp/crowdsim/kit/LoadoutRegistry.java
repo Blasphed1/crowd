@@ -144,21 +144,51 @@ public final class LoadoutRegistry {
         int fireEpf = 0, blastEpf = 0, projectileEpf = 0, featherEpf = 0, fireProtection = 0, respiration = 0;
         float explosionResistance = 0.0f;
         boolean freezeImmune = false;
+        float[] pieceArmor = new float[4], pieceTough = new float[4], pieceProt = new float[4], pieceKb = new float[4];
+        float[] pieceFire = new float[4], pieceBlast = new float[4], pieceProj = new float[4], pieceFeather = new float[4], pieceExpl = new float[4];
+        byte[] pieceFireProt = new byte[4], pieceResp = new byte[4], pieceUnb = new byte[4];
+        boolean[] pieceFreeze = new boolean[4];
+        short[] pieceMaxDur = new short[4];
         EquipmentSlot[] armorSlots = {EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET};
         for (int i = 0; i < 4; i++) {
             ItemAttributeModifiers attributes = armor[i].getOrDefault(DataComponents.ATTRIBUTE_MODIFIERS, ItemAttributeModifiers.EMPTY);
-            armorPoints += (float) attributes.compute(Attributes.ARMOR, 0.0, armorSlots[i]);
-            toughness += (float) attributes.compute(Attributes.ARMOR_TOUGHNESS, 0.0, armorSlots[i]);
-            knockbackResistance += (float) attributes.compute(Attributes.KNOCKBACK_RESISTANCE, 0.0, armorSlots[i]);
-            protection += enchantLevel(armor[i], "protection");
-            fireEpf += 2 * enchantLevel(armor[i], "fire_protection");
-            blastEpf += 2 * enchantLevel(armor[i], "blast_protection");
-            projectileEpf += 2 * enchantLevel(armor[i], "projectile_protection");
-            featherEpf += 3 * enchantLevel(armor[i], "feather_falling");
-            explosionResistance += 0.15f * enchantLevel(armor[i], "blast_protection");
-            fireProtection = Math.max(fireProtection, enchantLevel(armor[i], "fire_protection"));
-            respiration = Math.max(respiration, enchantLevel(armor[i], "respiration"));
-            freezeImmune |= armor[i].is(net.minecraft.tags.ItemTags.FREEZE_IMMUNE_WEARABLES);
+            float pArmor = (float) attributes.compute(Attributes.ARMOR, 0.0, armorSlots[i]);
+            float pTough = (float) attributes.compute(Attributes.ARMOR_TOUGHNESS, 0.0, armorSlots[i]);
+            float pKb = (float) attributes.compute(Attributes.KNOCKBACK_RESISTANCE, 0.0, armorSlots[i]);
+            int pProt = enchantLevel(armor[i], "protection");
+            int pFireProt = enchantLevel(armor[i], "fire_protection");
+            int pBlastProt = enchantLevel(armor[i], "blast_protection");
+            int pProjProt = enchantLevel(armor[i], "projectile_protection");
+            int pFeather = enchantLevel(armor[i], "feather_falling");
+            int pResp = enchantLevel(armor[i], "respiration");
+            boolean pFreeze = armor[i].is(net.minecraft.tags.ItemTags.FREEZE_IMMUNE_WEARABLES);
+            pieceArmor[i] = pArmor;
+            pieceTough[i] = pTough;
+            pieceKb[i] = pKb;
+            pieceProt[i] = pProt;
+            pieceFire[i] = 2 * pFireProt;
+            pieceBlast[i] = 2 * pBlastProt;
+            pieceProj[i] = 2 * pProjProt;
+            pieceFeather[i] = 3 * pFeather;
+            pieceExpl[i] = 0.15f * pBlastProt;
+            pieceFireProt[i] = (byte) Math.min(Byte.MAX_VALUE, pFireProt);
+            pieceResp[i] = (byte) Math.min(Byte.MAX_VALUE, pResp);
+            pieceFreeze[i] = pFreeze;
+            pieceUnb[i] = (byte) Math.min(255, enchantLevel(armor[i], "unbreaking"));
+            pieceMaxDur[i] = (short) Math.min(Short.MAX_VALUE, armor[i].getMaxDamage());
+
+            armorPoints += pArmor;
+            toughness += pTough;
+            knockbackResistance += pKb;
+            protection += pProt;
+            fireEpf += 2 * pFireProt;
+            blastEpf += 2 * pBlastProt;
+            projectileEpf += 2 * pProjProt;
+            featherEpf += 3 * pFeather;
+            explosionResistance += 0.15f * pBlastProt;
+            fireProtection = Math.max(fireProtection, pFireProt);
+            respiration = Math.max(respiration, pResp);
+            freezeImmune |= pFreeze;
         }
 
         float[] damage = new float[HOTBAR_SIZE];
@@ -198,6 +228,20 @@ public final class LoadoutRegistry {
         kit.fireProtectionLevel = (byte) Math.min(Byte.MAX_VALUE, fireProtection);
         kit.respirationLevel = (byte) Math.min(Byte.MAX_VALUE, respiration);
         kit.freezeImmune = freezeImmune;
+        kit.pieceArmor = pieceArmor;
+        kit.pieceToughness = pieceTough;
+        kit.pieceKbRes = pieceKb;
+        kit.pieceProtection = pieceProt;
+        kit.pieceFireEpf = pieceFire;
+        kit.pieceBlastEpf = pieceBlast;
+        kit.pieceProjectileEpf = pieceProj;
+        kit.pieceFeatherEpf = pieceFeather;
+        kit.pieceExplosionRes = pieceExpl;
+        kit.pieceFireProt = pieceFireProt;
+        kit.pieceResp = pieceResp;
+        kit.pieceFreeze = pieceFreeze;
+        kit.pieceUnbreaking = pieceUnb;
+        kit.pieceMaxDurability = pieceMaxDur;
         kit.shield = armor[4].is(net.minecraft.world.item.Items.SHIELD);
         for (int h = 0; h < HOTBAR_SIZE; h++) {
             if (hotbar[h].is(net.minecraft.world.item.Items.SHIELD)) {
@@ -446,6 +490,11 @@ public final class LoadoutRegistry {
         private Supplies supplies = new Supplies();
         private ItemStack[] pack;
         private ItemStack[] digTools = new ItemStack[0];
+        private float[] pieceArmor = new float[4], pieceToughness = new float[4], pieceKbRes = new float[4], pieceProtection = new float[4];
+        private float[] pieceFireEpf = new float[4], pieceBlastEpf = new float[4], pieceProjectileEpf = new float[4], pieceFeatherEpf = new float[4], pieceExplosionRes = new float[4];
+        private byte[] pieceFireProt = new byte[4], pieceResp = new byte[4], pieceUnbreaking = new byte[4];
+        private boolean[] pieceFreeze = new boolean[4];
+        private short[] pieceMaxDurability = new short[4];
         private final String name;
         private final ItemStack[] armor, hotbar;
         private final String skinTexture, skinSignature;
@@ -508,6 +557,42 @@ public final class LoadoutRegistry {
         public int densityLevel(int hotbarSlot) { return densityLevel[hotbarSlot] & 0xff; }
         public int windBurstLevel(int hotbarSlot) { return windBurstLevel[hotbarSlot] & 0xff; }
         public ItemStack[] digTools() { return digTools; }
+        public int pieceMaxDurability(int piece) { return pieceMaxDurability[piece] & 0xffff; }
+        public int pieceUnbreaking(int piece) { return pieceUnbreaking[piece] & 0xff; }
+
+        public void applyArmorFromMask(dev.smp.crowdsim.state.CrowdState state, int slot, byte brokenMask) {
+            float pts = 0.0f, tough = 0.0f, prot = 0.0f, kb = 0.0f;
+            float fEpf = 0.0f, bEpf = 0.0f, pEpf = 0.0f, ffEpf = 0.0f, expl = 0.0f;
+            int fp = 0, resp = 0;
+            boolean freeze = false;
+            for (int i = 0; i < 4; i++) {
+                if ((brokenMask & (1 << i)) != 0) continue;
+                pts += pieceArmor[i];
+                tough += pieceToughness[i];
+                kb += pieceKbRes[i];
+                prot += pieceProtection[i];
+                fEpf += pieceFireEpf[i];
+                bEpf += pieceBlastEpf[i];
+                pEpf += pieceProjectileEpf[i];
+                ffEpf += pieceFeatherEpf[i];
+                expl += pieceExplosionRes[i];
+                fp = Math.max(fp, pieceFireProt[i] & 0xff);
+                resp = Math.max(resp, pieceResp[i] & 0xff);
+                freeze |= pieceFreeze[i];
+            }
+            state.armorPoints[slot] = pts;
+            state.armorToughness[slot] = tough;
+            state.protectionEpf[slot] = Math.min(20.0f, prot);
+            state.armorKnockbackResistance[slot] = Math.min(1.0f, kb);
+            state.fireEpf[slot] = fEpf;
+            state.blastEpf[slot] = bEpf;
+            state.projectileEpf[slot] = pEpf;
+            state.featherFallingEpf[slot] = ffEpf;
+            state.explosionKnockbackResistance[slot] = Math.min(1.0f, expl);
+            state.fireProtectionLevel[slot] = (byte) Math.min(Byte.MAX_VALUE, fp);
+            state.respirationLevel[slot] = (byte) Math.min(Byte.MAX_VALUE, resp);
+            state.freezeImmune[slot] = (byte) (freeze ? 1 : 0);
+        }
 
         void initMaxDigTools() {
             this.digTools = new ItemStack[] {

@@ -472,6 +472,31 @@ public final class NpcRuntime {
             });
             pearlsInFlight.add(new long[] {fwId, tick + 20});
         }
+        if ((events & NpcDamage.EVENT_ARMOR_BREAK) != 0) {
+            byte justBroke = state.armorJustBrokeMask[slot];
+            state.armorJustBrokeMask[slot] = 0;
+            LoadoutRegistry.Kit kit = actorKits[slot];
+            if (kit != null) kit.applyArmorFromMask(state, slot, state.armorBrokenMask[slot]);
+            if (justBroke != 0) {
+                org.bukkit.World world = terrain.worldAt(state.worldIndex[slot]);
+                if (world != null) {
+                    org.bukkit.Location at = new org.bukkit.Location(world, state.x[slot], state.y[slot] + 1.0, state.z[slot]);
+                    world.playSound(at, org.bukkit.Sound.ENTITY_ITEM_BREAK, 1.0f, 1.0f);
+                    if (kit != null) {
+                        for (int p = 0; p < 4; p++) {
+                            if ((justBroke & (1 << p)) == 0) continue;
+                            var brokenPiece = kit.armorItem(p);
+                            if (brokenPiece != null && !brokenPiece.isEmpty()) {
+                                world.spawnParticle(org.bukkit.Particle.ITEM, at, 10, 0.25, 0.35, 0.25, 0.1,
+                                        org.bukkit.craftbukkit.inventory.CraftItemStack.asBukkitCopy(brokenPiece));
+                            }
+                        }
+                    }
+                }
+                Packet<?> brokenPkt = brokenArmorPacket(id, justBroke);
+                if (brokenPkt != null) forViewersOf(state, slot, viewer -> send(viewer, brokenPkt));
+            }
+        }
         for (int v = 0; v < MAX_VIEWERS; v++) {
             Player viewer = viewers[v];
             if (viewer == null || !viewer.isOnline() || viewerStates[v] == null
@@ -1553,6 +1578,9 @@ public final class NpcRuntime {
 
             int totems = state.totemCharges[slot] + state.totemReserve[slot];
             for (int i = 0; i < CrowdState.HOTBAR_SIZE + 5; i++) {
+                if (i >= CrowdState.HOTBAR_SIZE && i < CrowdState.HOTBAR_SIZE + 4
+                        && (state.armorBrokenMask[slot] & (1 << (i - CrowdState.HOTBAR_SIZE))) != 0)
+                    continue;
                 net.minecraft.world.item.ItemStack stack = i < CrowdState.HOTBAR_SIZE
                         ? kit.hotbarItem(i) : kit.armorItem(i - CrowdState.HOTBAR_SIZE);
                 if (stack.isEmpty() || net.minecraft.world.item.enchantment.EnchantmentHelper.has(stack,
@@ -1653,6 +1681,10 @@ public final class NpcRuntime {
                     state.z[slot], state.yaw[slot], state.pitch[slot], false, (byte) 0,
                     skinTexture(slot, kit), skinSignature(slot, kit))) send(viewer, packet);
             send(viewer, actorLoadoutPackets[slot].initialEquipment());
+            if (state.armorBrokenMask[slot] != 0) {
+                Packet<?> broken = brokenArmorPacket(id, state.armorBrokenMask[slot]);
+                if (broken != null) send(viewer, broken);
+            }
             if (offhandLook(state, slot) != 0) send(viewer, offhandPacket(state, slot));
             send(viewer, teamPackets.membershipPacket(stateTeam(state, slot), java.util.List.of(npcName(slot))));
             sentX[v][slot] = state.x[slot];
@@ -1660,6 +1692,23 @@ public final class NpcRuntime {
             sentZ[v][slot] = state.z[slot];
             lastExactTick[v][slot] = tick;
         }
+    }
+
+    private static Packet<?> brokenArmorPacket(int entityId, byte mask) {
+        if (mask == 0) return null;
+        java.util.List<com.mojang.datafixers.util.Pair<net.minecraft.world.entity.EquipmentSlot, net.minecraft.world.item.ItemStack>> list = new java.util.ArrayList<>(4);
+        net.minecraft.world.entity.EquipmentSlot[] slots = {
+                net.minecraft.world.entity.EquipmentSlot.HEAD,
+                net.minecraft.world.entity.EquipmentSlot.CHEST,
+                net.minecraft.world.entity.EquipmentSlot.LEGS,
+                net.minecraft.world.entity.EquipmentSlot.FEET
+        };
+        for (int i = 0; i < 4; i++) {
+            if ((mask & (1 << i)) != 0) {
+                list.add(com.mojang.datafixers.util.Pair.of(slots[i], net.minecraft.world.item.ItemStack.EMPTY));
+            }
+        }
+        return list.isEmpty() ? null : new net.minecraft.network.protocol.game.ClientboundSetEquipmentPacket(entityId, list);
     }
 
     private byte offhandLook(CrowdState state, int slot) {
@@ -2238,6 +2287,7 @@ public final class NpcRuntime {
         gliding.set(slot, out);
         var chest = out ? org.bukkit.craftbukkit.inventory.CraftItemStack.asNMSCopy(
                 new org.bukkit.inventory.ItemStack(org.bukkit.Material.ELYTRA))
+                : (state.armorBrokenMask[slot] & 2) != 0 ? net.minecraft.world.item.ItemStack.EMPTY
                 : ActorLoadoutPackets.shown(actorKits[slot].armorItem(1), glint);
         int id = state.entityId[slot];
         boolean invisible = state.invisible[slot] != 0;
@@ -2729,14 +2779,28 @@ public final class NpcRuntime {
             if (state == null) continue;
             for (int i = 0; i < state.visibleCount; i++) {
                 int slot = state.visibleSlot(i);
-                if (slot >= 0 && slot < current.capacity && actorLoadoutPackets[slot] != null)
+                if (slot >= 0 && slot < current.capacity && actorLoadoutPackets[slot] != null) {
                     send(viewer, actorLoadoutPackets[slot].initialEquipment());
+                    if (current.armorBrokenMask[slot] != 0) {
+                        Packet<?> broken = brokenArmorPacket(current.entityId[slot], current.armorBrokenMask[slot]);
+                        if (broken != null) send(viewer, broken);
+                    }
+                }
             }
         }
     }
 
     private void applyKitStats(CrowdState state, int slot, LoadoutRegistry.Kit kit) {
         state.loadoutId[slot] = kit.id();
+        boolean breakable = isNull(slot) || state.rank[slot] > 0 || kit.name().startsWith("null_")
+                || kit.name().contains("commander") || kit.name().startsWith("general_");
+        state.armorBreakable[slot] = (byte) (breakable ? 1 : 0);
+        state.armorBrokenMask[slot] = 0;
+        state.armorJustBrokeMask[slot] = 0;
+        for (int piece = 0; piece < 4; piece++) {
+            state.armorDurability[slot * 4 + piece] = (short) kit.pieceMaxDurability(piece);
+            state.armorUnbreaking[slot * 4 + piece] = (byte) kit.pieceUnbreaking(piece);
+        }
         state.armorPoints[slot] = kit.armorPoints();
         state.armorToughness[slot] = kit.armorToughness();
         state.protectionEpf[slot] = kit.protectionEpf();
@@ -3305,6 +3369,10 @@ public final class NpcRuntime {
             boolean isGliding = gliding.get(slot) || (a.flags[slot] & CrowdState.GLIDING) != 0;
             if (!fallen || !dropsKit(a, slot)) {
                 send(viewer, actorLoadoutPackets[slot].initialEquipment());
+                if (a.armorBrokenMask[slot] != 0) {
+                    Packet<?> broken = brokenArmorPacket(id, a.armorBrokenMask[slot]);
+                    if (broken != null) send(viewer, broken);
+                }
                 if (offhandLook(a, slot) != 0) send(viewer, offhandPacket(a, slot));
             }
             if (isGliding) {

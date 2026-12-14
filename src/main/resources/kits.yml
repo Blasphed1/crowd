@@ -4,7 +4,7 @@
 # inventory: lists what is carried but never held. Potions need potion: strong_healing to heal.
 # Add a signed Mojang skin property under skin.texture and skin.signature to assign a custom skin.
 # Written by the plugin when it upgrades an older file; leave it be.
-kits-version: 16
+kits-version: 17
 default-kit: soldier
 pvp:
   team-a: team_a
@@ -267,10 +267,10 @@ kits:
   creeper_commander:
     weight: 0
     armor:
-      helmet: {material: netherite_helmet, enchants: {protection: 4}}
-      chestplate: {material: netherite_chestplate, enchants: {protection: 4}}
-      leggings: {material: netherite_leggings, enchants: {protection: 4}}
-      boots: {material: netherite_boots, enchants: {protection: 4, feather_falling: 4}}
+      helmet: {material: netherite_helmet, enchants: {protection: 3, unbreaking: 3}}
+      chestplate: {material: netherite_chestplate, enchants: {protection: 3, unbreaking: 3}}
+      leggings: {material: netherite_leggings, enchants: {protection: 3, unbreaking: 3}}
+      boots: {material: netherite_boots, enchants: {protection: 3, unbreaking: 3, feather_falling: 4}}
     offhand: totem_of_undying
     hotbar:
       - {material: netherite_sword, enchants: {sharpness: 4}}
@@ -290,10 +290,10 @@ kits:
   null_general:
     weight: 0
     armor:
-      helmet: {material: netherite_helmet, enchants: {protection: 4}}
-      chestplate: {material: netherite_chestplate, enchants: {protection: 4}}
-      leggings: {material: netherite_leggings, enchants: {protection: 4}}
-      boots: {material: netherite_boots, enchants: {protection: 4, feather_falling: 4}}
+      helmet: {material: netherite_helmet, enchants: {protection: 3, unbreaking: 3}}
+      chestplate: {material: netherite_chestplate, enchants: {protection: 3, unbreaking: 3}}
+      leggings: {material: netherite_leggings, enchants: {protection: 3, unbreaking: 3}}
+      boots: {material: netherite_boots, enchants: {protection: 3, unbreaking: 3, feather_falling: 4}}
     offhand: totem_of_undying
     hotbar:
       - {material: netherite_sword, enchants: {sharpness: 5}}
@@ -323,10 +323,10 @@ kits:
   general_ash:
     weight: 0
     armor:
-      helmet: {material: netherite_helmet, enchants: {protection: 4}}
-      chestplate: {material: netherite_chestplate, enchants: {protection: 4}}
-      leggings: {material: netherite_leggings, enchants: {protection: 4}}
-      boots: {material: netherite_boots, enchants: {protection: 4, feather_falling: 4}}
+      helmet: {material: netherite_helmet, enchants: {protection: 3, unbreaking: 3}}
+      chestplate: {material: netherite_chestplate, enchants: {protection: 3, unbreaking: 3}}
+      leggings: {material: netherite_leggings, enchants: {protection: 3, unbreaking: 3}}
+      boots: {material: netherite_boots, enchants: {protection: 3, unbreaking: 3, feather_falling: 4}}
     offhand: totem_of_undying
     hotbar:
       - {material: netherite_sword, enchants: {sharpness: 5}}
@@ -355,10 +355,10 @@ kits:
   general_vant:
     weight: 0
     armor:
-      helmet: {material: netherite_helmet, enchants: {protection: 4}}
-      chestplate: {material: netherite_chestplate, enchants: {protection: 4}}
-      leggings: {material: netherite_leggings, enchants: {protection: 4}}
-      boots: {material: netherite_boots, enchants: {protection: 4, feather_falling: 4}}
+      helmet: {material: netherite_helmet, enchants: {protection: 3, unbreaking: 3}}
+      chestplate: {material: netherite_chestplate, enchants: {protection: 3, unbreaking: 3}}
+      leggings: {material: netherite_leggings, enchants: {protection: 3, unbreaking: 3}}
+      boots: {material: netherite_boots, enchants: {protection: 3, unbreaking: 3, feather_falling: 4}}
     offhand: totem_of_undying
     hotbar:
       - {material: netherite_sword, enchants: {sharpness: 5}}

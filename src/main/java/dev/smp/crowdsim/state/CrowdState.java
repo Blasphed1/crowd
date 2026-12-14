@@ -130,6 +130,11 @@ public final class CrowdState {
     public final float[] armorToughness;
     public final float[] protectionEpf;
     public final float[] armorKnockbackResistance;
+    public final short[] armorDurability;
+    public final byte[] armorUnbreaking;
+    public final byte[] armorBrokenMask;
+    public final byte[] armorJustBrokeMask;
+    public final byte[] armorBreakable;
     public final float[] weaponDamageByHotbar;
     public final short[] weaponCooldownByHotbar;
 
@@ -389,6 +394,11 @@ public final class CrowdState {
         armorToughness = new float[paddedCapacity];
         protectionEpf = new float[paddedCapacity];
         armorKnockbackResistance = new float[paddedCapacity];
+        armorDurability = new short[paddedCapacity * 4];
+        armorUnbreaking = new byte[paddedCapacity * 4];
+        armorBrokenMask = new byte[paddedCapacity];
+        armorJustBrokeMask = new byte[paddedCapacity];
+        armorBreakable = new byte[paddedCapacity];
         weaponDamageByHotbar = new float[paddedCapacity * HOTBAR_SIZE];
         weaponCooldownByHotbar = new short[paddedCapacity * HOTBAR_SIZE];
         weaponCritBonusByHotbar = new float[paddedCapacity * HOTBAR_SIZE];
@@ -648,6 +658,11 @@ public final class CrowdState {
         System.arraycopy(source.armorToughness, 0, armorToughness, 0, used);
         System.arraycopy(source.protectionEpf, 0, protectionEpf, 0, used);
         System.arraycopy(source.armorKnockbackResistance, 0, armorKnockbackResistance, 0, used);
+        System.arraycopy(source.armorDurability, 0, armorDurability, 0, used * 4);
+        System.arraycopy(source.armorUnbreaking, 0, armorUnbreaking, 0, used * 4);
+        System.arraycopy(source.armorBrokenMask, 0, armorBrokenMask, 0, used);
+        System.arraycopy(source.armorJustBrokeMask, 0, armorJustBrokeMask, 0, used);
+        System.arraycopy(source.armorBreakable, 0, armorBreakable, 0, used);
         System.arraycopy(source.weaponDamageByHotbar, 0, weaponDamageByHotbar, 0, weaponDamageByHotbar.length / paddedCapacity * used);
         System.arraycopy(source.weaponCooldownByHotbar, 0, weaponCooldownByHotbar, 0, weaponCooldownByHotbar.length / paddedCapacity * used);
         System.arraycopy(source.weaponCritBonusByHotbar, 0, weaponCritBonusByHotbar, 0, weaponCritBonusByHotbar.length / paddedCapacity * used);

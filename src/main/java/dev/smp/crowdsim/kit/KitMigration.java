@@ -9,7 +9,7 @@ import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.file.YamlConfiguration;
 
 public final class KitMigration {
-    public static final int VERSION = 16, PROFILES = 5;    private static final Set<String> TAKEN_OUT = Set.of("end_crystal", "respawn_anchor", "glowstone", "crossbow");
+    public static final int VERSION = 17, PROFILES = 5;    private static final Set<String> TAKEN_OUT = Set.of("end_crystal", "respawn_anchor", "glowstone", "crossbow");
 
     private static final Map<String, String> WEAKER_TIERS = Map.of(
             "null_soldier", "ht4:20, lt3:30, ht3:30, lt2:15, ht2:4, lt1:1",
@@ -37,6 +37,7 @@ public final class KitMigration {
             if (was < 14) ensureUhcWaterBuckets(kits);
             if (was < 15) upgradeAllMacesDensity5(kits);
             if (was < 16) upgradeCommandersElytralessMace(kits);
+            if (was < 17) applyNullArmorProt3Ub3(kits);
             giveBuffs(kits);
             return true;
         }
@@ -73,8 +74,24 @@ public final class KitMigration {
         ensureUhcWaterBuckets(kits);
         upgradeAllMacesDensity5(kits);
         upgradeCommandersElytralessMace(kits);
+        applyNullArmorProt3Ub3(kits);
         giveBuffs(kits);
         return true;
+    }
+
+    private static void applyNullArmorProt3Ub3(YamlConfiguration kits) {
+        for (String name : new String[] {
+                "null_soldier", "null_shield", "null_commander", "creeper_commander",
+                "null_general", "general_ash", "general_vant", "null_mace", "null_spear"
+        }) {
+            if (!kits.contains("kits." + name)) continue;
+            for (String piece : new String[] {"helmet", "chestplate", "leggings", "boots"}) {
+                String ench = "kits." + name + ".armor." + piece + ".enchants.";
+                kits.set(ench + "protection", 3);
+                kits.set(ench + "unbreaking", 3);
+                if ("boots".equals(piece)) kits.set(ench + "feather_falling", 4);
+            }
+        }
     }
 
     private static void upgradeCommandersElytralessMace(YamlConfiguration kits) {
