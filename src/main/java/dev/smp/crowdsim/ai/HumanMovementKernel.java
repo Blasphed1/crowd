@@ -1315,6 +1315,7 @@ public final class HumanMovementKernel {
         double moveX = 0.0;
         double moveZ = 0.0;
         CollisionWorldCache collision = collisionFor(in, actor, collisionWorlds);
+        boolean spacingBackpedal = false;
         if (distance > 0.05) {
             double speed;
             if (healing && !noSlowdown) {
@@ -1348,30 +1349,28 @@ public final class HumanMovementKernel {
 
                 double ringJitter = (((in.entityId[actor] * 0x9E3779B9 + (int) (tick / 35L) * 0x85EBCA6B) >>> 24) / 255.0 - 0.5) * 0.45;
                 double closeTo = Math.max(0.9, (pressing || targetBusy ? Math.min(1.6, reach - 0.9) : reach - 0.5) + ringJitter);
-                boolean justLandedHit = in.attackCooldown[actor] >= Math.max(2, out.attackCooldownPeriod[actor] - 1);
-                boolean sTapWindow = justLandedHit && distance <= reach + 0.5 && !flankingShield
-                        && (in.speedTicks[actor] > 0 || (in.swings[actor] & 1) == 0);
-                boolean spacingJab = !pressing && !targetIsBlocking && !flankingShield
-                        && out.attackCooldown[actor] > 3 && distance <= reach && distance >= 1.1;
+                boolean justHit = out.attackCooldownPeriod[actor] > 2
+                        && in.attackCooldown[actor] >= out.attackCooldownPeriod[actor];
+                boolean sTapWindow = justHit && distance <= reach + 0.5 && !flankingShield;
+                boolean spacingJab = !sTapWindow && !pressing && !targetIsBlocking && !flankingShield
+                        && out.attackCooldown[actor] > 4 && distance <= reach - 0.15 && distance >= 1.1;
                 if (shieldingArrows && !noSlowdown) {
                     speed = 2.2;
                     out.flags[actor] &= ~CrowdState.SPRINTING;
                 } else if (sTapWindow) {
-                    // Brief S-Tap / W-Tap sprint reset immediately after a hit for fresh bonus KB.
-                    speed = in.speedTicks[actor] > 0 ? -WALK_SPEED * 0.55 : WALK_SPEED * 0.25;
+                    // 1-tick W-Tap / S-Tap sprint reset without snapping velocity backward.
+                    speed = in.speedTicks[actor] > 0 ? 0.0 : WALK_SPEED * 0.35;
                     out.flags[actor] &= ~CrowdState.SPRINTING;
                 } else if (spacingJab && SkillTier.knows(in, actor, SkillTier.Discipline.SWORD, SkillTier.LT4)) {
-                    // Spacing Jab / S-Hold: slip slightly back while recharging weapon cooldown.
-                    speed = -WALK_SPEED * 0.65;
+                    // Gentle S-Hold spacing only when inside reach on early cooldown.
+                    speed = -WALK_SPEED * 0.45;
+                    spacingBackpedal = true;
                     out.flags[actor] &= ~CrowdState.SPRINTING;
-                } else if (distance > (pressing || targetBusy ? reach : reach + 0.5)) {
-                    speed = SPRINT_SPEED;
-                    out.flags[actor] |= CrowdState.SPRINTING;
                 } else if (distance > closeTo) {
                     speed = SPRINT_SPEED;
                     out.flags[actor] |= CrowdState.SPRINTING;
                 } else {
-                    speed = distance < 1.6 + ringJitter * 0.5 ? -1.5 : 0.0;
+                    speed = distance < 1.5 + ringJitter * 0.4 ? -1.4 : 0.0;
                     out.flags[actor] &= ~CrowdState.SPRINTING;
                 }
                 speed *= movementSpeed;
@@ -1662,7 +1661,7 @@ public final class HumanMovementKernel {
                 pathTicks = 0;
                 out.pathTicks[actor] = 0;
             }
-            if (pathTicks > 0 && !drawing && !retreating) {
+            if (pathTicks > 0 && !drawing && !retreating && !spacingBackpedal) {
                 double wx = in.pathGoalX[actor] - in.x[actor];
                 double wz = in.pathGoalZ[actor] - in.z[actor];
                 double wLen = Math.hypot(wx, wz);
@@ -1670,7 +1669,7 @@ public final class HumanMovementKernel {
                     moveX = wx / wLen * wanted;
                     moveZ = wz / wLen * wanted;
                 }
-            } else if ((in.flags[actor] & CrowdState.GROUNDED) != 0 || in.stuckTicks[actor] >= 3) {
+            } else if (!spacingBackpedal && ((in.flags[actor] & CrowdState.GROUNDED) != 0 || in.stuckTicks[actor] >= 3)) {
                 double dirX = moveX / wanted, dirZ = moveZ / wanted;
                 boolean wallAhead = Footing.isWallAhead(collision, in.x[actor], in.y[actor], in.z[actor], dirX, dirZ);
                 double turn = Footing.detour(collision, in.x[actor], in.y[actor], in.z[actor],
@@ -1734,8 +1733,10 @@ public final class HumanMovementKernel {
         } else {
 
             boolean climbingJump = (in.flags[actor] & CrowdState.GROUNDED) == 0 && wanted > 0.4
-                    && canJumpOverLedge(collision, in.x[actor], in.y[actor], in.z[actor], (float) moveX, (float) moveZ);
-            float alpha = (redirected || climbingJump) ? 1.0f : (float) (1.0 - Math.exp(-8.0 * dt));
+                    && shouldJumpAhead(collision, in.x[actor], in.y[actor], in.z[actor], (float) moveX, (float) moveZ);
+            float alpha = (redirected && moveX == 0.0 && moveZ == 0.0) ? 1.0f
+                    : climbingJump ? 0.75f
+                    : (float) (1.0 - Math.exp(-8.0 * dt));
             float desiredVx = in.vx[actor] + ((float) moveX - in.vx[actor]) * alpha;
             float desiredVz = in.vz[actor] + ((float) moveZ - in.vz[actor]) * alpha;
             boolean nearVoid = (in.flags[actor] & CrowdState.GROUNDED) != 0 && collision != null
