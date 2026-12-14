@@ -7,12 +7,18 @@ public final class ChaseSpread {
     public static double weight(double distance) {        return Math.max(0.0, Math.min(1.0, (distance - NONE_AT) / (FULL_AT - NONE_AT)));
     }
 
-    public static double[] offset(int id, double dirX, double dirZ, double distance) {        double w = weight(distance);
+    public static double[] offset(int id, double dirX, double dirZ, double distance) {
+        double w = weight(distance);
         if (w <= 0.0) return new double[] {0.0, 0.0};
-        int slot = Math.floorMod(id * 0x9E3779B1, PER_RANK * RANKS);
-        double lane = (slot % PER_RANK) - (PER_RANK - 1) / 2.0;
-        double rank = slot / PER_RANK;
-        double side = lane * SPACING * w, back = rank * RANK_GAP * w;
+        int h = id * 0x9E3779B1;
+        h ^= (h >>> 15);
+        int slot = Math.floorMod(h, PER_RANK * RANKS);
+        double lateralJitter = (((h >>> 8) & 0xff) / 255.0 - 0.5) * 1.8;
+        double depthJitter = (((h >>> 16) & 0xff) / 255.0 - 0.5) * 2.0;
+        double lane = (slot % PER_RANK) - (PER_RANK - 1) / 2.0 + lateralJitter;
+        double rank = (slot / PER_RANK) + depthJitter;
+        double side = lane * SPACING * w;
+        double back = Math.max(0.0, rank) * RANK_GAP * w;
         return new double[] {dirX * back - dirZ * side, dirZ * back + dirX * side};
     }
 }

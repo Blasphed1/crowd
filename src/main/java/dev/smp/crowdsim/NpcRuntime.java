@@ -202,11 +202,18 @@ public final class NpcRuntime {
     private final TemporaryWaterRegistry temporaryWater;
     private final TemporaryWaterRegistry.Cell temporaryWaterCell = new TemporaryWaterRegistry.Cell();
     private final boolean[] waterMlgActive;
+    private final boolean[] waterMlgIsWebDrain;
     private final long[] waterMlgScoopTick;
     private final long[] waterMlgPlacedTick;
-    private final int[] waterMlgPlacementY;
+    private final int[] waterMlgPlaceX, waterMlgPlacementY, waterMlgPlaceZ;
     private final byte[] waterMlgSourceSlot;
     private final byte[] waterMlgEmptySlot;
+    private final byte[] pendingHitWebTicks;
+    private final int[] pendingHitWebPlayerId;
+    private final long[] lastHitWebTick;
+    private final byte[] pendingWebDrainTicks;
+    private final int[] pendingWebDrainX, pendingWebDrainY, pendingWebDrainZ;
+    private final long[] webDrainCooldown;
     private final NettyHitBridge hitBridge;
     private BukkitTask task;
     private long tick, lastTickNanos;
@@ -247,13 +254,25 @@ public final class NpcRuntime {
         temporaryWater = new TemporaryWaterRegistry(Math.max(4_096, Math.min(100_000, capacity * 4)));
         terrain.setTemporaryWaterRegistry(temporaryWater);
         waterMlgActive = new boolean[capacity];
+        waterMlgIsWebDrain = new boolean[capacity];
         waterMlgScoopTick = new long[capacity];
         waterMlgPlacedTick = new long[capacity];
+        waterMlgPlaceX = new int[capacity];
         waterMlgPlacementY = new int[capacity];
+        waterMlgPlaceZ = new int[capacity];
         waterMlgSourceSlot = new byte[capacity];
         waterMlgEmptySlot = new byte[capacity];
+        pendingHitWebTicks = new byte[capacity];
+        pendingHitWebPlayerId = new int[capacity];
+        lastHitWebTick = new long[capacity];
+        pendingWebDrainTicks = new byte[capacity];
+        pendingWebDrainX = new int[capacity];
+        pendingWebDrainY = new int[capacity];
+        pendingWebDrainZ = new int[capacity];
+        webDrainCooldown = new long[capacity];
         java.util.Arrays.fill(waterMlgScoopTick, -1L);
         java.util.Arrays.fill(waterMlgEmptySlot, (byte) -1);
+        java.util.Arrays.fill(pendingHitWebPlayerId, -1);
         arena = new CrowdArena(capacity);
         kernel = new HumanMovementKernel(capacity);
         viewerGrid = new ActorSpatialGrid(capacity);
@@ -1558,6 +1577,13 @@ public final class NpcRuntime {
         LoadoutRegistry.Kit kit = actorKits[slot];
         if (kit == null || actorLoadoutPackets[slot] == null) return;
         applyKitStats(state, slot, kit);
+        waterMlgActive[slot] = false;
+        waterMlgIsWebDrain[slot] = false;
+        waterMlgScoopTick[slot] = -1L;
+        waterMlgEmptySlot[slot] = -1;
+        pendingHitWebTicks[slot] = 0;
+        pendingHitWebPlayerId[slot] = -1;
+        pendingWebDrainTicks[slot] = 0;
         offhandSent[slot] = offhandLook(state, slot);
         resend(state, slot, false);
     }
@@ -1786,8 +1812,14 @@ public final class NpcRuntime {
         for (int slot = filledFrom; slot < spawner.activeCount(); slot++) {
             if ((state.flags[slot] & CrowdState.ACTIVE) == 0 || state.loadoutId[slot] >= 0) continue;
             waterMlgActive[slot] = false;
+            waterMlgIsWebDrain[slot] = false;
             waterMlgScoopTick[slot] = -1L;
             waterMlgEmptySlot[slot] = -1;
+            pendingHitWebTicks[slot] = 0;
+            pendingHitWebPlayerId[slot] = -1;
+            lastHitWebTick[slot] = 0L;
+            pendingWebDrainTicks[slot] = 0;
+            webDrainCooldown[slot] = 0L;
             killerNames[slot] = weaponNames[slot] = creditNames[slot] = null;
             creditSlot[slot] = -1;
             sharedFlagsSent[slot] = 0;
@@ -2363,12 +2395,26 @@ public final class NpcRuntime {
         actorKits[slot] = kit;
         actorLoadoutPackets[slot] = new ActorLoadoutPackets(state.entityId[slot], kit, packets, glint);
         NpcDamage.reset(state, slot);
+        waterMlgActive[slot] = false;
+        waterMlgIsWebDrain[slot] = false;
+        waterMlgScoopTick[slot] = -1L;
+        waterMlgEmptySlot[slot] = -1;
+        pendingHitWebTicks[slot] = 0;
+        pendingHitWebPlayerId[slot] = -1;
+        pendingWebDrainTicks[slot] = 0;
         state.health[slot] = NpcDamage.MAX_HEALTH;
         state.hotbarSlot[slot] = 0;
         state.itemUseState[slot] = 0;
         state.team[slot] = CombatRules.TEAM_A;
         state.flags[slot] = state.flags[slot] & ~(CrowdState.NEUTRAL | CrowdState.WANDER) | CrowdState.PVP;
         applyKitStats(state, slot, kit);
+        waterMlgActive[slot] = false;
+        waterMlgIsWebDrain[slot] = false;
+        waterMlgScoopTick[slot] = -1L;
+        waterMlgEmptySlot[slot] = -1;
+        pendingHitWebTicks[slot] = 0;
+        pendingHitWebPlayerId[slot] = -1;
+        pendingWebDrainTicks[slot] = 0;
         offhandSent[slot] = offhandLook(state, slot);
         resend(state, slot, true);
     }
@@ -2987,6 +3033,8 @@ public final class NpcRuntime {
             applyAttackIntents(next);
             if (tick % 20 == 0) scavengeGroundLoot(next, activeCount);
             if (tick % 20 == 0) placeCobwebTraps(next, activeCount);
+            tickPendingHitWeb(next, activeCount);
+            tickPendingWebDrain(next, activeCount);
             placeWaterMlg(next, activeCount);
             arena.swap();
             applyThorns(arena.current());
@@ -3371,8 +3419,13 @@ public final class NpcRuntime {
 
     private void applyAttackIntents(CrowdState state) {
         for (int i = 0; i < spawner.activeCount(); i++) {
-            if ((state.flags[i] & CrowdState.ATTACK_INTENT) == 0) continue;
+            if ((state.flags[i] & CrowdState.ATTACK_INTENT) == 0) {
+                state.damageEvents[i] &= ~(NpcDamage.EVENT_SMASH | NpcDamage.EVENT_WIND);
+                continue;
+            }
             int playerId = state.combatTargetPlayerId[i];
+            if (playerId < 0) continue;
+            boolean smashedPlayer = false;
             for (Player player : Bukkit.getOnlinePlayers()) {
                 ServerPlayer target = ((CraftPlayer) player).getHandle();
                 if (target.getId() != playerId || terrain.worldIndexFor(player.getWorld()) != state.worldIndex[i]
@@ -3395,6 +3448,7 @@ public final class NpcRuntime {
                 if (target.level() instanceof ServerLevel level) {
                     int hotbar = state.hotbarSlot[i] & 0xff;
                     int weaponIndex = i * CrowdState.HOTBAR_SIZE + hotbar;
+                    boolean isMace = state.weaponKindByHotbar[weaponIndex] == ItemKinds.MACE;
                     boolean isCrit = CombatGenomeRules.isFallingStrike(state, i);
                     boolean isCharged = CombatGenomeRules.isChargedSwing(state, i);
                     boolean isSprinting = (state.flags[i] & CrowdState.SPRINTING) != 0;
@@ -3408,11 +3462,10 @@ public final class NpcRuntime {
                     boolean blocking = target.isBlocking();
                     attackingSlot = i;
                     float blow = CombatGenomeRules.swingDamage(state, i);
-                    if ((state.damageEvents[i] & NpcDamage.EVENT_SMASH) != 0) state.fallDistance[i] = 0.0f;
                     boolean hurt;
                     try {
                         float applied = blow;
-                        if (maceBreach > 0 && state.weaponKindByHotbar[weaponIndex] == ItemKinds.MACE)
+                        if (maceBreach > 0 && isMace)
                             applied *= breachBoost(target, source, applied, maceBreach);
                         hurt = target.hurtServer(level, source, applied);
                     } finally {
@@ -3441,8 +3494,9 @@ public final class NpcRuntime {
                     if (fireAspect > 0) target.igniteForSeconds(fireAspect * 4.0f);
 
                     org.bukkit.World bukkitWorld = player.getWorld();
-                    if ((state.damageEvents[i] & NpcDamage.EVENT_SMASH) != 0
-                            && state.weaponKindByHotbar[weaponIndex] == ItemKinds.MACE) {
+                    if ((state.damageEvents[i] & NpcDamage.EVENT_SMASH) != 0 && isMace) {
+                        smashedPlayer = true;
+                        state.fallDistance[i] = 0.0f;
                         int wb = state.windBurstByHotbar[weaponIndex] & 0xff;
                         if (wb > 0) {
                             state.damageEvents[i] |= NpcDamage.EVENT_WIND;
@@ -3453,6 +3507,8 @@ public final class NpcRuntime {
                             double targetBoost = Math.min(1.4, 0.45 * windMult);
                             target.push(0.0, targetBoost, 0.0);
                             target.hurtMarked = true;
+                        } else {
+                            KnockbackRules.push(state, i, 0.0, 0.3, 0.0);
                         }
                     }
                     double yawRad = Math.toRadians(state.yaw[i]);
@@ -3489,7 +3545,32 @@ public final class NpcRuntime {
                         target.knockback(extra, Math.sin(yawRad), -Math.cos(yawRad), source, 0.0f);
                         state.flags[i] &= ~CrowdState.SPRINTING;
                     }
+
+                    if (websPerLife > 0 && pendingHitWebTicks[i] == 0
+                            && state.websUsed[i] < state.websCarried[i]
+                            && tick - lastHitWebTick[i] >= 12L
+                            && !waterMlgActive[i] && pendingWebDrainTicks[i] == 0) {
+                        int cobwebSlot = findHotbarKind(state, i, ItemKinds.COBWEB);
+                        if (cobwebSlot >= 0) {
+                            org.bukkit.block.Block feet = player.getLocation().getBlock();
+                            if (feet.getType() != org.bukkit.Material.COBWEB) {
+                                long webMix = (state.entityId[i] * 0x9E3779B97F4A7C15L)
+                                        ^ (tick * 0xBF58476D1CE4E5B9L)
+                                        ^ ((state.swings[i] & 0xffL) * 31L);
+                                if (Math.floorMod(webMix, 10) < 3) {
+                                    pendingHitWebTicks[i] = 2;
+                                    pendingHitWebPlayerId[i] = target.getId();
+                                    aimNpcAt(state, i, feet.getX() + 0.5, feet.getY() + 0.5, feet.getZ() + 0.5);
+                                    state.hotbarSlot[i] = (byte) cobwebSlot;
+                                    state.dirtyEquipmentMask[i] |= 1;
+                                }
+                            }
+                        }
+                    }
                 }
+            }
+            if (!smashedPlayer) {
+                state.damageEvents[i] &= ~(NpcDamage.EVENT_SMASH | NpcDamage.EVENT_WIND);
             }
         }
     }
@@ -3647,8 +3728,236 @@ public final class NpcRuntime {
         }
     }
 
+    private static int findHotbarKind(CrowdState state, int slot, byte kind) {
+        int base = slot * CrowdState.HOTBAR_SIZE;
+        for (int hotbar = 0; hotbar < CrowdState.HOTBAR_SIZE; hotbar++) {
+            if (state.weaponKindByHotbar[base + hotbar] == kind) return hotbar;
+        }
+        return -1;
+    }
+
+    private static void aimNpcAt(CrowdState state, int slot, double tx, double ty, double tz) {
+        double dx = tx - state.x[slot];
+        double dy = ty - (state.y[slot] + 1.62);
+        double dz = tz - state.z[slot];
+        double flat = Math.hypot(dx, dz);
+        if (flat > 1.0e-4) {
+            float yaw = (float) Math.toDegrees(Math.atan2(-dx, dz));
+            state.yaw[slot] = state.desiredYaw[slot] = yaw;
+        }
+        float pitch = (float) Math.max(-89.0, Math.min(89.0, -Math.toDegrees(Math.atan2(dy, Math.max(1.0e-4, flat)))));
+        state.pitch[slot] = state.desiredPitch[slot] = pitch;
+    }
+
+    private static boolean isWebReplaceable(org.bukkit.block.Block block) {
+        org.bukkit.Material type = block.getType();
+        if (type.isAir()) return true;
+        return type != org.bukkit.Material.COBWEB && !block.isLiquid() && block.isPassable();
+    }
+
+    private static boolean isWaterReplaceable(org.bukkit.block.Block block) {
+        org.bukkit.Material type = block.getType();
+        if (type.isAir() || type == org.bukkit.Material.COBWEB) return true;
+        return !block.isLiquid() && block.isPassable();
+    }
+
+    private void tickPendingHitWeb(CrowdState state, int activeCount) {
+        for (int actor = 0; actor < activeCount; actor++) {
+            int timer = pendingHitWebTicks[actor];
+            if (timer <= 0) continue;
+            if ((state.flags[actor] & (CrowdState.ACTIVE | CrowdState.PVP | CrowdState.DEAD))
+                    != (CrowdState.ACTIVE | CrowdState.PVP) || websPerLife <= 0
+                    || state.websUsed[actor] >= state.websCarried[actor]) {
+                pendingHitWebTicks[actor] = 0;
+                pendingHitWebPlayerId[actor] = -1;
+                continue;
+            }
+            int cobwebSlot = findHotbarKind(state, actor, ItemKinds.COBWEB);
+            int targetId = pendingHitWebPlayerId[actor];
+            if (cobwebSlot < 0 || targetId < 0) {
+                pendingHitWebTicks[actor] = 0;
+                pendingHitWebPlayerId[actor] = -1;
+                continue;
+            }
+            Player target = null;
+            for (Player player : Bukkit.getOnlinePlayers()) {
+                if (((CraftPlayer) player).getHandle().getId() == targetId
+                        && terrain.worldIndexFor(player.getWorld()) == state.worldIndex[actor]) {
+                    target = player;
+                    break;
+                }
+            }
+            if (target == null || !target.isOnline() || target.isDead()) {
+                pendingHitWebTicks[actor] = 0;
+                pendingHitWebPlayerId[actor] = -1;
+                continue;
+            }
+            org.bukkit.block.Block feet = target.getLocation().getBlock();
+            aimNpcAt(state, actor, feet.getX() + 0.5, feet.getY() + 0.5, feet.getZ() + 0.5);
+            if ((state.hotbarSlot[actor] & 0xff) != cobwebSlot) {
+                state.hotbarSlot[actor] = (byte) cobwebSlot;
+                state.dirtyEquipmentMask[actor] |= 1;
+            }
+            if (timer > 1) {
+                pendingHitWebTicks[actor] = (byte) (timer - 1);
+                continue;
+            }
+            pendingHitWebTicks[actor] = 0;
+            pendingHitWebPlayerId[actor] = -1;
+            org.bukkit.World world = target.getWorld();
+            int bx = feet.getX(), by = feet.getY(), bz = feet.getZ();
+            if (!isWebReplaceable(feet)) continue;
+            if (!canPlaceBlockAt(state, actor, world, bx, by, bz, true)) continue;
+            org.bukkit.Material original = feet.getType();
+            if (!permanentBlocks) temporaryBlocks.schedule(state.worldIndex[actor], bx, by, bz,
+                    (short) original.ordinal(), (short) org.bukkit.Material.COBWEB.ordinal(), (int) tick, 100);
+            feet.setType(org.bukkit.Material.COBWEB, false);
+            terrain.markExternalBlockChange(feet);
+            world.playSound(feet.getLocation(), org.bukkit.Sound.BLOCK_COBWEB_PLACE, 0.8f, 1.0f);
+            state.websUsed[actor]++;
+            lastHitWebTick[actor] = tick;
+            state.flags[actor] |= CrowdState.ANIMATE_INTENT;
+        }
+    }
+
+    private void tickPendingWebDrain(CrowdState state, int activeCount) {
+        for (int actor = 0; actor < activeCount; actor++) {
+            if ((state.flags[actor] & (CrowdState.ACTIVE | CrowdState.PVP | CrowdState.DEAD))
+                    != (CrowdState.ACTIVE | CrowdState.PVP) || waterMlgActive[actor]
+                    || tick < webDrainCooldown[actor]) {
+                pendingWebDrainTicks[actor] = 0;
+                continue;
+            }
+            if ((state.flags[actor] & CrowdState.IN_COBWEB) == 0) {
+                pendingWebDrainTicks[actor] = 0;
+                continue;
+            }
+            int bucketSlot = findHotbarKind(state, actor, ItemKinds.BUCKET);
+            if (bucketSlot < 0) {
+                pendingWebDrainTicks[actor] = 0;
+                continue;
+            }
+            org.bukkit.World world = terrain.worldAt(state.worldIndex[actor]);
+            if (world == null) {
+                pendingWebDrainTicks[actor] = 0;
+                continue;
+            }
+            int timer = pendingWebDrainTicks[actor];
+            if (timer == 0) {
+                int bx0 = (int) Math.floor(state.x[actor] - 0.3);
+                int bx1 = (int) Math.floor(state.x[actor] + 0.3);
+                int by0 = (int) Math.floor(state.y[actor]);
+                int by1 = (int) Math.floor(state.y[actor] + 1.8);
+                int bz0 = (int) Math.floor(state.z[actor] - 0.3);
+                int bz1 = (int) Math.floor(state.z[actor] + 0.3);
+                int webX = Integer.MIN_VALUE, topWebY = Integer.MIN_VALUE, botWebY = Integer.MAX_VALUE, webZ = 0;
+                for (int wx = bx0; wx <= bx1; wx++) {
+                    for (int wz = bz0; wz <= bz1; wz++) {
+                        if (!world.isChunkLoaded(wx >> 4, wz >> 4)) continue;
+                        for (int wy = by0; wy <= by1; wy++) {
+                            if (world.getBlockAt(wx, wy, wz).getType() == org.bukkit.Material.COBWEB) {
+                                if (wy > topWebY) {
+                                    topWebY = wy;
+                                    webX = wx;
+                                    webZ = wz;
+                                }
+                                if (wy < botWebY) botWebY = wy;
+                            }
+                        }
+                    }
+                }
+                if (webX == Integer.MIN_VALUE) continue;
+                int placeX = Integer.MIN_VALUE, placeY = 0, placeZ = 0;
+                double eyeX = state.x[actor], eyeY = state.y[actor] + 1.62, eyeZ = state.z[actor];
+                // UHC web drain: prefer placing water right above the cobweb stack when adjacent support exists
+                int aboveY = topWebY + 1;
+                if (aboveY < world.getMaxHeight()) {
+                    org.bukkit.block.Block above = world.getBlockAt(webX, aboveY, webZ);
+                    if (isWaterReplaceable(above) && hasAdjacentSupport(world, webX, aboveY, webZ)
+                            && hasVanillaReachAndLos(eyeX, eyeY, eyeZ, world, webX, aboveY, webZ, VANILLA_PLACE_REACH)) {
+                        placeX = webX; placeY = aboveY; placeZ = webZ;
+                    }
+                }
+                // Otherwise place directly on the cobweb or adjacent supported cell touching it
+                if (placeX == Integer.MIN_VALUE) {
+                    int[] yTry = botWebY < topWebY ? new int[] {topWebY, botWebY} : new int[] {botWebY};
+                    for (int wy : yTry) {
+                        org.bukkit.block.Block atWeb = world.getBlockAt(webX, wy, webZ);
+                        if (isWaterReplaceable(atWeb) && hasAdjacentSupport(world, webX, wy, webZ)
+                                && hasVanillaReachAndLos(eyeX, eyeY, eyeZ, world, webX, wy, webZ, VANILLA_PLACE_REACH)) {
+                            placeX = webX; placeY = wy; placeZ = webZ;
+                            break;
+                        }
+                    }
+                }
+                if (placeX == Integer.MIN_VALUE) {
+                    int[][] offsets = {{1, 1, 0}, {-1, 1, 0}, {0, 1, 1}, {0, 1, -1},
+                            {1, 0, 0}, {-1, 0, 0}, {0, 0, 1}, {0, 0, -1}};
+                    for (int[] off : offsets) {
+                        int nx = webX + off[0], ny = topWebY + off[1], nz = webZ + off[2];
+                        if (ny < world.getMinHeight() || ny >= world.getMaxHeight()) continue;
+                        org.bukkit.block.Block cand = world.getBlockAt(nx, ny, nz);
+                        if (isWaterReplaceable(cand) && hasAdjacentSupport(world, nx, ny, nz)
+                                && hasVanillaReachAndLos(eyeX, eyeY, eyeZ, world, nx, ny, nz, VANILLA_PLACE_REACH)) {
+                            placeX = nx; placeY = ny; placeZ = nz;
+                            break;
+                        }
+                    }
+                }
+                if (placeX == Integer.MIN_VALUE) continue;
+                pendingWebDrainX[actor] = placeX;
+                pendingWebDrainY[actor] = placeY;
+                pendingWebDrainZ[actor] = placeZ;
+                pendingWebDrainTicks[actor] = 2;
+                aimNpcAt(state, actor, placeX + 0.5, placeY + 0.5, placeZ + 0.5);
+                if ((state.hotbarSlot[actor] & 0xff) != bucketSlot) {
+                    state.hotbarSlot[actor] = (byte) bucketSlot;
+                    state.dirtyEquipmentMask[actor] |= 1;
+                }
+                continue;
+            }
+            int px = pendingWebDrainX[actor], py = pendingWebDrainY[actor], pz = pendingWebDrainZ[actor];
+            aimNpcAt(state, actor, px + 0.5, py + 0.5, pz + 0.5);
+            if ((state.hotbarSlot[actor] & 0xff) != bucketSlot) {
+                state.hotbarSlot[actor] = (byte) bucketSlot;
+                state.dirtyEquipmentMask[actor] |= 1;
+            }
+            if (timer > 1) {
+                pendingWebDrainTicks[actor] = (byte) (timer - 1);
+                continue;
+            }
+            pendingWebDrainTicks[actor] = 0;
+            if (!world.isChunkLoaded(px >> 4, pz >> 4) || py < world.getMinHeight() || py >= world.getMaxHeight()) continue;
+            org.bukkit.block.Block target = world.getBlockAt(px, py, pz);
+            if (!isWaterReplaceable(target)) continue;
+            if (!canPlaceBlockAt(state, actor, world, px, py, pz, true)) continue;
+            if (!temporaryWater.trackSource(state.worldIndex[actor], actor, px, py, pz,
+                    (short) org.bukkit.Material.AIR.ordinal())) continue;
+            if (target.getType() == org.bukkit.Material.COBWEB) {
+                target.breakNaturally();
+            }
+            target.setType(org.bukkit.Material.WATER, UtilityPlacementRules.APPLY_FLUID_PHYSICS);
+            terrain.markExternalBlockChange(target);
+            world.playSound(target.getLocation(), org.bukkit.Sound.ITEM_BUCKET_EMPTY, 0.8f, 1.0f);
+            waterMlgActive[actor] = true;
+            waterMlgIsWebDrain[actor] = true;
+            waterMlgScoopTick[actor] = tick + 4L;
+            waterMlgPlacedTick[actor] = tick;
+            waterMlgPlaceX[actor] = px;
+            waterMlgPlacementY[actor] = py;
+            waterMlgPlaceZ[actor] = pz;
+            waterMlgSourceSlot[actor] = (byte) bucketSlot;
+            waterMlgEmptySlot[actor] = (byte) bucketSlot;
+            state.weaponKindByHotbar[actor * CrowdState.HOTBAR_SIZE + bucketSlot] = ItemKinds.EMPTY_BUCKET;
+            state.hotbarSlot[actor] = (byte) bucketSlot;
+            state.dirtyEquipmentMask[actor] |= 1;
+            state.flags[actor] |= CrowdState.ANIMATE_INTENT;
+        }
+    }
+
     private void webPlayer(CrowdState state, int actor) {
-        if (state.websUsed[actor] >= Math.min(websPerLife, state.websCarried[actor])
+        int webCap = websPerLife <= 0 ? 0 : Math.max(websPerLife, state.websCarried[actor]);
+        if (state.websUsed[actor] >= Math.min(webCap, state.websCarried[actor])
                 || (state.flags[actor] & (CrowdState.ACTIVE | CrowdState.PVP | CrowdState.DEAD))
                 != (CrowdState.ACTIVE | CrowdState.PVP)) return;
         int id = state.combatTargetPlayerId[actor];
@@ -3656,7 +3965,7 @@ public final class NpcRuntime {
             if (((CraftPlayer) player).getHandle().getId() != id
                     || terrain.worldIndexFor(player.getWorld()) != state.worldIndex[actor]) continue;
             double dx = player.getX() - state.x[actor], dz = player.getZ() - state.z[actor];
-            if (!UtilityPlacementRules.shouldWebPlayer(dx * dx + dz * dz, state.websUsed[actor], websPerLife, tick,
+            if (!UtilityPlacementRules.shouldWebPlayer(dx * dx + dz * dz, state.websUsed[actor], webCap, tick,
                     lastWebbed.getOrDefault(id, -1_000L))) return;
             org.bukkit.block.Block block = player.getLocation().getBlock();
             if (!block.getType().isAir()) return;
@@ -3705,9 +4014,12 @@ public final class NpcRuntime {
             block.setType(org.bukkit.Material.WATER, UtilityPlacementRules.APPLY_FLUID_PHYSICS);
             terrain.markExternalBlockChange(block);
             waterMlgActive[actor] = true;
+            waterMlgIsWebDrain[actor] = false;
             waterMlgScoopTick[actor] = -1L;
             waterMlgPlacedTick[actor] = tick;
+            waterMlgPlaceX[actor] = blockX;
             waterMlgPlacementY[actor] = blockY;
+            waterMlgPlaceZ[actor] = blockZ;
             waterMlgSourceSlot[actor] = (byte) bucketSlot;
             waterMlgEmptySlot[actor] = (byte) bucketSlot;
             state.weaponKindByHotbar[actor * CrowdState.HOTBAR_SIZE + bucketSlot] = ItemKinds.EMPTY_BUCKET;
@@ -3722,12 +4034,35 @@ public final class NpcRuntime {
             if (!waterMlgActive[actor]) continue;
             boolean actorUnavailable = (state.flags[actor] & CrowdState.ACTIVE) == 0
                     || (state.flags[actor] & CrowdState.DEAD) != 0;
-            boolean landed = (state.flags[actor] & CrowdState.GROUNDED) != 0
-                    || (state.vy[actor] <= 0.0f && state.y[actor] <= waterMlgPlacementY[actor] + 0.2);
-            if (waterMlgScoopTick[actor] < 0L && landed) waterMlgScoopTick[actor] = tick + 12L;
-            if (waterMlgScoopTick[actor] < 0L && (actorUnavailable || tick - waterMlgPlacedTick[actor] >= 60L))
-                waterMlgScoopTick[actor] = tick;
+            if (waterMlgIsWebDrain[actor]) {
+                if (tick == waterMlgPlacedTick[actor] + 2L) {
+                    org.bukkit.World world = terrain.worldAt(state.worldIndex[actor]);
+                    if (world != null) {
+                        int px = waterMlgPlaceX[actor], py = waterMlgPlacementY[actor], pz = waterMlgPlaceZ[actor];
+                        for (int dy = 0; dy >= -2; dy--) {
+                            int wy = py + dy;
+                            if (wy < world.getMinHeight() || wy >= world.getMaxHeight()) continue;
+                            org.bukkit.block.Block web = world.getBlockAt(px, wy, pz);
+                            if (web.getType() == org.bukkit.Material.COBWEB) {
+                                web.breakNaturally();
+                                terrain.markExternalBlockChange(web);
+                            }
+                        }
+                    }
+                }
+                if (actorUnavailable) waterMlgScoopTick[actor] = tick;
+            } else {
+                boolean landed = (state.flags[actor] & CrowdState.GROUNDED) != 0
+                        || (state.vy[actor] <= 0.0f && state.y[actor] <= waterMlgPlacementY[actor] + 0.2);
+                if (waterMlgScoopTick[actor] < 0L && landed) waterMlgScoopTick[actor] = tick + 12L;
+                if (waterMlgScoopTick[actor] < 0L && (actorUnavailable || tick - waterMlgPlacedTick[actor] >= 60L))
+                    waterMlgScoopTick[actor] = tick;
+            }
             if (waterMlgScoopTick[actor] < 0L || tick < waterMlgScoopTick[actor]) continue;
+            if (waterMlgIsWebDrain[actor] && !actorUnavailable) {
+                aimNpcAt(state, actor, waterMlgPlaceX[actor] + 0.5, waterMlgPlacementY[actor] + 0.5, waterMlgPlaceZ[actor] + 0.5);
+                state.flags[actor] |= CrowdState.ANIMATE_INTENT;
+            }
             while (temporaryWater.pollActorCell(actor, temporaryWaterCell)) {
                 org.bukkit.World world = terrain.worldAt(temporaryWaterCell.worldIndex);
                 if (world == null) continue;
@@ -3740,15 +4075,22 @@ public final class NpcRuntime {
                         block.setType(materials[temporaryWaterCell.originalType], false);
                     else block.setType(org.bukkit.Material.AIR, false);
                     terrain.markExternalBlockChange(block);
+                    if (waterMlgIsWebDrain[actor]) {
+                        world.playSound(block.getLocation(), org.bukkit.Sound.ITEM_BUCKET_FILL, 0.8f, 1.0f);
+                    }
                 }
             }
             int emptyBucketSlot = waterMlgEmptySlot[actor];
             if (emptyBucketSlot >= 0) {
                 state.weaponKindByHotbar[actor * CrowdState.HOTBAR_SIZE + emptyBucketSlot] = ItemKinds.BUCKET;
-                state.hotbarSlot[actor] = waterMlgSourceSlot[actor];
+                state.hotbarSlot[actor] = waterMlgIsWebDrain[actor]
+                        ? (byte) dev.smp.crowdsim.ai.FighterBrain.meleeSlot(state, actor)
+                        : waterMlgSourceSlot[actor];
                 state.dirtyEquipmentMask[actor] |= 1;
             }
+            if (waterMlgIsWebDrain[actor]) webDrainCooldown[actor] = tick + 25L;
             waterMlgActive[actor] = false;
+            waterMlgIsWebDrain[actor] = false;
             waterMlgScoopTick[actor] = -1L;
             waterMlgEmptySlot[actor] = -1;
         }

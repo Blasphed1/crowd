@@ -9,7 +9,7 @@ import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.file.YamlConfiguration;
 
 public final class KitMigration {
-    public static final int VERSION = 13, PROFILES = 5;    private static final Set<String> TAKEN_OUT = Set.of("end_crystal", "respawn_anchor", "glowstone", "crossbow");
+    public static final int VERSION = 14, PROFILES = 5;    private static final Set<String> TAKEN_OUT = Set.of("end_crystal", "respawn_anchor", "glowstone", "crossbow");
 
     private static final Map<String, String> WEAKER_TIERS = Map.of(
             "null_soldier", "ht4:20, lt3:30, ht3:30, lt2:15, ht2:4, lt1:1",
@@ -34,6 +34,7 @@ public final class KitMigration {
             if (was < 11) ensureAllFighterAxes(kits);
             if (was < 12) normalizeNullKits(kits);
             if (was < 13) stripNullHealingPots(kits);
+            if (was < 14) ensureUhcWaterBuckets(kits);
             giveBuffs(kits);
             return true;
         }
@@ -67,8 +68,34 @@ public final class KitMigration {
         ensureAllFighterAxes(kits);
         normalizeNullKits(kits);
         stripNullHealingPots(kits);
+        ensureUhcWaterBuckets(kits);
         giveBuffs(kits);
         return true;
+    }
+
+    private static void ensureUhcWaterBuckets(YamlConfiguration kits) {
+        for (String name : new String[] {
+                "null_commander", "creeper_commander", "null_general",
+                "general_ash", "general_vant", "spoke", "wraith"
+        }) {
+            if (!kits.contains("kits." + name)) continue;
+            List<?> hotbar = kits.getList("kits." + name + ".hotbar");
+            if (hotbar == null || hotbar.size() >= 9) continue;
+            boolean hasBucket = false;
+            for (Object item : hotbar) {
+                String mat = item instanceof Map<?, ?> map ? String.valueOf(map.get("material"))
+                        : item instanceof ConfigurationSection s ? s.getString("material", "") : String.valueOf(item);
+                if ("water_bucket".equals(mat)) {
+                    hasBucket = true;
+                    break;
+                }
+            }
+            if (!hasBucket) {
+                List<Object> updated = new ArrayList<>(hotbar);
+                updated.add("water_bucket");
+                kits.set("kits." + name + ".hotbar", updated);
+            }
+        }
     }
 
     private static void stripNullHealingPots(YamlConfiguration kits) {

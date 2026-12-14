@@ -1329,7 +1329,8 @@ public final class HumanMovementKernel {
                 if (wanderActor && in.wanderPauseTicks[actor] > 0) speed = 0.0;
             } else {
 
-                double closeTo = pressing || targetBusy ? Math.min(1.6, reach - 0.9) : reach - 0.5;
+                double ringJitter = (((in.entityId[actor] * 0x9E3779B9 + (int) (tick / 35L) * 0x85EBCA6B) >>> 24) / 255.0 - 0.5) * 0.45;
+                double closeTo = Math.max(0.9, (pressing || targetBusy ? Math.min(1.6, reach - 0.9) : reach - 0.5) + ringJitter);
                 if (shieldingArrows && !noSlowdown) {
                     speed = 2.2;
                     out.flags[actor] &= ~CrowdState.SPRINTING;
@@ -1340,7 +1341,7 @@ public final class HumanMovementKernel {
 
                     speed = (in.flags[actor] & CrowdState.SPRINTING) != 0 ? SPRINT_SPEED : WALK_SPEED;
                 } else {
-                    speed = distance < 1.6 ? -1.5 : 0.0;
+                    speed = distance < 1.6 + ringJitter * 0.5 ? -1.5 : 0.0;
                     out.flags[actor] &= ~CrowdState.SPRINTING;
                 }
                 speed *= movementSpeed;
@@ -1419,14 +1420,16 @@ public final class HumanMovementKernel {
                         strafeSide = (byte) read;
                         strafeTicks = 0;
 
-                    } else if (strafeTicks >= 14 + Math.floorMod(in.entityId[actor] * 7L + (tick - strafeTicks) / 8L,
-                            13L)) {
+                    } else if (strafeTicks >= 9 + Math.floorMod(
+                            (in.entityId[actor] * 7L + (tick - strafeTicks) * 13L) ^ nextRandom(out, actor), 15L)) {
                         strafeTicks = 0;
-                        strafeSide = (byte) -strafeSide;
+                        int flipRoll = Math.floorMod(nextRandom(out, actor), 10);
+                        strafeSide = (byte) (flipRoll == 0 ? 0 : flipRoll <= 8 ? -strafeSide : strafeSide);
                     }
                     out.strafeTicks[actor] = strafeTicks;
                     out.strafeSide[actor] = strafeSide;
-                    double strafePower = 0.7 + GenomeTraits.trait(personality, GenomeTraits.STRAFE_BIAS) * (1.0 / 255.0);
+                    double strafeJitter = ((nextRandom(out, actor) & 0xff) / 255.0 - 0.5) * 0.35;
+                    double strafePower = Math.max(0.45, 0.7 + GenomeTraits.trait(personality, GenomeTraits.STRAFE_BIAS) * (1.0 / 255.0) + strafeJitter);
                     moveX += lateralX * strafeSide * strafePower;
                     moveZ += lateralZ * strafeSide * strafePower;
                 } else if (distance < FLANK_FROM && !pressing
@@ -1451,14 +1454,15 @@ public final class HumanMovementKernel {
                 && !carting && !potting && (!healing || noSlowdown);
         if (duelling && !drawing && distance > WEAVE_FROM && watched(in, actor, players)
                 && SkillTier.knows(in, actor, SkillTier.Discipline.SWORD, SkillTier.LT3)) {
-
-            double side = ((tick + in.entityId[actor] * 13L) / 18L & 1L) == 0L ? 1.0 : -1.0;
-            moveX += -dz / distance * side * WEAVE_SPEED;
-            moveZ += dx / distance * side * WEAVE_SPEED;
+            long weavePeriod = 13L + Math.floorMod(in.entityId[actor] * 31L + personality, 11L);
+            double side = ((tick + in.entityId[actor] * 17L) / weavePeriod & 1L) == 0L ? 1.0 : -1.0;
+            double speedMod = 0.8 + ((Math.floorMod(in.entityId[actor] * 13L + tick / 23L, 5L)) * 0.1);
+            moveX += -dz / distance * side * WEAVE_SPEED * speedMod;
+            moveZ += dx / distance * side * WEAVE_SPEED * speedMod;
         }
         if (drawing) {
-
-            double side = ((tick + in.entityId[actor] * 13L) / 12L & 1L) == 0L ? 1.0 : -1.0;
+            long bowPeriod = 10L + Math.floorMod(in.entityId[actor] * 19L, 9L);
+            double side = ((tick + in.entityId[actor] * 13L) / bowPeriod & 1L) == 0L ? 1.0 : -1.0;
             moveX = distance > 0.05 ? -dz / distance * side * 3.0 : 0.0;
             moveZ = distance > 0.05 ? dx / distance * side * 3.0 : 0.0;
             out.flags[actor] &= ~CrowdState.SPRINTING;
@@ -1752,7 +1756,7 @@ public final class HumanMovementKernel {
         if (in.blindnessTicks[actor] > 0 || (in.slownessTicks[actor] > 0 && in.slownessAmplifier[actor] >= 6)) {
             out.flags[actor] &= ~CrowdState.SPRINTING;
         }
-        int swingStyle = hasCombatTarget ? Math.floorMod(in.entityId[actor] + in.swings[actor], 3) : -1;
+        int swingStyle = hasCombatTarget ? Math.floorMod((in.entityId[actor] * 31L) ^ ((in.swings[actor] & 0xffL) * 17L) ^ personality, 3) : -1;
         boolean critPlanned = swingStyle == 1 && !healing && !potting && !carting && !knocked;
         boolean sprintPlanned = swingStyle == 2 && !healing && !potting && !carting && !knocked;
 
@@ -1792,7 +1796,7 @@ public final class HumanMovementKernel {
             out.quickDraw[actor] = (byte) (out.quickDraw[actor] > 0 ? -out.quickDraw[actor] : 0);
             out.swings[actor] = (byte) (in.swings[actor] + 1);
             if (hitLanded) {
-                if (diving) {
+                if (diving && out.weaponKindByHotbar[actor * CrowdState.HOTBAR_SIZE + (out.hotbarSlot[actor] & 0xff)] == ItemKinds.MACE) {
                     out.damageEvents[actor] |= NpcDamage.EVENT_SMASH;
                 }
                 out.flags[actor] |= CrowdState.ATTACK_INTENT;
@@ -1826,7 +1830,13 @@ public final class HumanMovementKernel {
         double vx_t = in.vx[actor] / 20.0, vy_t = in.vy[actor], vz_t = in.vz[actor] / 20.0;
         double totalSpeed = Math.sqrt(vx_t * vx_t + vy_t * vy_t + vz_t * vz_t);
         int boost = in.rocketBoostTicks[actor] & 0xff;
-        boolean climbing = since <= 4 || (since <= ROCKET_CLIMB_TICKS && hasTarget && in.y[actor] - foundTargetY < ROCKET_HEIGHT);
+        long diveSeed = (in.entityId[actor] * 0x9E3779B97F4A7C15L) ^ ((in.swings[actor] & 0xffL) * 131L);
+        int climbTicks = (ROCKET_CLIMB_TICKS - 4) + Math.floorMod(diveSeed, 9);
+        double climbHeight = (ROCKET_HEIGHT - 2.5) + Math.floorMod(diveSeed >>> 8, 9);
+        float climbPitch = -55.0f - Math.floorMod(diveSeed >>> 16, 14);
+        double bankSign = (diveSeed & 1L) == 0L ? 1.0 : -1.0;
+        double bankMaxDeg = 12.0 + Math.floorMod(diveSeed >>> 20, 14);
+        boolean climbing = since <= 4 || (since <= climbTicks && hasTarget && in.y[actor] - foundTargetY < climbHeight);
         if (since == 1) {
             boost = 0;
         } else if (since == 4 && in.rocketsUsed[actor] < in.rocketsCarried[actor]) {
@@ -1845,8 +1855,8 @@ public final class HumanMovementKernel {
                 out.flags[actor] |= CrowdState.ANIMATE_INTENT;
             }
         }
-        if (!climbing && since <= ROCKET_CLIMB_TICKS) {
-            out.diveTimer[actor] = ROCKET_CLIMB_TICKS + 1;
+        if (!climbing && since <= climbTicks) {
+            out.diveTimer[actor] = climbTicks + 1;
             if (boost == 0 && flat > 10.0 && in.rocketsUsed[actor] < in.rocketsCarried[actor]) {
                 boost = 14;
                 out.rocketsUsed[actor]++;
@@ -1858,7 +1868,7 @@ public final class HumanMovementKernel {
         out.stunSlamPending[actor] = 0;
         boolean wasGliding = (in.flags[actor] & CrowdState.GLIDING) != 0;
         boolean swapToMaceChest = stunPending || (hasTarget && !climbing && vy_t < -0.15
-                && (dist3d <= SWAP_MACE_AT || (!wasGliding && since > ROCKET_CLIMB_TICKS && dist3d <= 5.2)));
+                && (dist3d <= SWAP_MACE_AT || (!wasGliding && since > climbTicks && dist3d <= 5.2)));
         if (swapToMaceChest) {
             out.flags[actor] &= ~CrowdState.GLIDING;
             boost = 0;
@@ -1879,13 +1889,18 @@ public final class HumanMovementKernel {
         float aimYaw = in.desiredYaw[actor];
         if (hasTarget && flat > 1.0e-4) {
             aimYaw = (float) Math.toDegrees(Math.atan2(-dx, dz));
+            if (flat > 8.0 && !swapToMaceChest) {
+                double curveFade = Math.min(1.0, (flat - 8.0) / 14.0);
+                double wave = climbing ? Math.sin(since * 0.22 + (in.entityId[actor] & 7)) : Math.sin(since * 0.14);
+                aimYaw = CrowdState.wrapDegrees(aimYaw + (float) (bankSign * bankMaxDeg * curveFade * (0.55 + 0.45 * wave)));
+            }
             out.desiredYaw[actor] = aimYaw;
         }
         float aimPitch;
         if (since <= 3) {
             aimPitch = -40.0f;
         } else if (climbing) {
-            aimPitch = -62.0f;
+            aimPitch = climbPitch;
         } else if (hasTarget && since < ROCKET_LONGEST) {
             double aimDy = (foundTargetY + 0.5) - in.y[actor];
             aimPitch = clamp((float) -Math.toDegrees(Math.atan2(aimDy, Math.max(0.25, flat))), -65.0f, 82.0f);
@@ -2034,9 +2049,6 @@ public final class HumanMovementKernel {
                         + CombatHitRules.maceBonus(out.fallDistance[actor], in.densityByHotbar[weapon] & 0xff);
                 out.flags[actor] |= CrowdState.ATTACK_INTENT;
                 out.damageEvents[actor] |= NpcDamage.EVENT_SMASH;
-                int wb = in.windBurstByHotbar[weapon] & 0xff;
-                if (wb > 0) out.damageEvents[actor] |= NpcDamage.EVENT_WIND;
-                out.vy[actor] = wb > 0 ? 0.45f : 0.3f;
                 out.flags[actor] &= ~CrowdState.GROUNDED;
             } else {
                 out.flags[actor] |= CrowdState.ANIMATE_INTENT;
@@ -2764,11 +2776,14 @@ public final class HumanMovementKernel {
         for (int attacker = 0; attacker < activeCount; attacker++) {
             if ((next.flags[attacker] & (CrowdState.ACTIVE | CrowdState.ATTACK_INTENT))
                     != (CrowdState.ACTIVE | CrowdState.ATTACK_INTENT)) {
+                next.damageEvents[attacker] &= ~(NpcDamage.EVENT_SMASH | NpcDamage.EVENT_WIND);
                 continue;
             }
+            if (next.combatTargetPlayerId[attacker] >= 0) continue;
             int target = next.combatTargetSlot[attacker];
             if (target < 0 || target >= activeCount || !CombatRules.canAttack(current, attacker, target)
                     || (current.flags[target] & CrowdState.ALL_IN_COBWEB) != 0) {
+                next.damageEvents[attacker] &= ~(NpcDamage.EVENT_SMASH | NpcDamage.EVENT_WIND);
                 continue;
             }
             double tdx = current.x[target] - current.x[attacker];
@@ -2781,14 +2796,18 @@ public final class HumanMovementKernel {
                     current.entityId[attacker] * 31L + ((next.swings[attacker] - 1) & 0xff));
             if (!CombatHitRules.withinReach(current.x[attacker], current.y[attacker] + 1.62, current.z[attacker],
                     current.x[target], current.y[target], current.z[target], attackReach)) {
+                next.damageEvents[attacker] &= ~(NpcDamage.EVENT_SMASH | NpcDamage.EVENT_WIND);
                 continue;
             }
             CollisionWorldCache collision = collisionFor(current, attacker, collisionWorlds);
             if (!Perception.canSee(collision, current.x[attacker], current.y[attacker], current.z[attacker],
                     current.x[target], current.y[target], current.z[target])) {
+                next.damageEvents[attacker] &= ~(NpcDamage.EVENT_SMASH | NpcDamage.EVENT_WIND);
                 continue;
             }
             int weapon = attacker * CrowdState.HOTBAR_SIZE + (next.hotbarSlot[attacker] & 0xff);
+            boolean isMace = next.weaponKindByHotbar[weapon] == ItemKinds.MACE;
+            if (!isMace) next.damageEvents[attacker] &= ~(NpcDamage.EVENT_SMASH | NpcDamage.EVENT_WIND);
             boolean isCrit = CombatGenomeRules.isFallingStrike(next, attacker);
             boolean isCharged = CombatGenomeRules.isChargedSwing(next, attacker);
             boolean isSprinting = (next.flags[attacker] & CrowdState.SPRINTING) != 0;
@@ -2797,22 +2816,25 @@ public final class HumanMovementKernel {
                     && next.weaponKindByHotbar[weapon] == ItemKinds.SWORD;
 
             float damage = CombatGenomeRules.swingDamage(next, attacker);
-            if ((next.damageEvents[attacker] & NpcDamage.EVENT_SMASH) != 0) next.fallDistance[attacker] = 0.0f;
             float extra = CombatHitRules.extraKnockback(isSprinting && isCharged,
                     next.knockbackByHotbar[weapon] & 0xff);
 
             int outcome = CombatRules.meleeHit(next, target, DamageKind.PLAYER_ATTACK, damage, attacker,
                     current.x[attacker], current.z[attacker], next.yaw[attacker], extra, 0);
             if (NpcDamage.landed(outcome)) {
-                if ((next.damageEvents[attacker] & NpcDamage.EVENT_SMASH) != 0
-                        && next.weaponKindByHotbar[weapon] == ItemKinds.MACE) {
+                if ((next.damageEvents[attacker] & NpcDamage.EVENT_SMASH) != 0 && isMace) {
+                    next.fallDistance[attacker] = 0.0f;
                     int wb = next.windBurstByHotbar[weapon] & 0xff;
                     if (wb > 0) {
                         next.damageEvents[attacker] |= NpcDamage.EVENT_WIND;
                         next.windLaunch[attacker] = next.y[attacker] + 1.0;
                         double pushY = wb == 1 ? 0.85 : wb == 2 ? 1.05 : 1.25;
                         dev.smp.crowdsim.combat.KnockbackRules.push(next, attacker, 0.0, pushY, 0.0);
+                    } else {
+                        dev.smp.crowdsim.combat.KnockbackRules.push(next, attacker, 0.0, 0.3, 0.0);
                     }
+                } else {
+                    next.damageEvents[attacker] &= ~(NpcDamage.EVENT_SMASH | NpcDamage.EVENT_WIND);
                 }
                 next.flags[attacker] &= ~CrowdState.SPRINTING;
                 NpcDamage.ignite(next, target, 80 * (next.fireAspectByHotbar[weapon] & 0xff));
@@ -2836,8 +2858,11 @@ public final class HumanMovementKernel {
                     }
                 }
             } else if (outcome == NpcDamage.BLOCKED && next.weaponKindByHotbar[weapon] == ItemKinds.AXE) {
+                next.damageEvents[attacker] &= ~(NpcDamage.EVENT_SMASH | NpcDamage.EVENT_WIND);
                 next.shieldDisabledTicks[target] = 100;
                 next.itemUseState[target] = 0;
+            } else {
+                next.damageEvents[attacker] &= ~(NpcDamage.EVENT_SMASH | NpcDamage.EVENT_WIND);
             }
         }
     }

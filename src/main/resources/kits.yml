@@ -252,6 +252,7 @@ kits:
       - {material: golden_apple, amount: 64}
       - {material: ender_pearl, amount: 8}
       - {material: cobweb, amount: 8}
+      - water_bucket
     inventory:
       - elytra
       - {material: firework_rocket, amount: 64}
@@ -279,6 +280,7 @@ kits:
       - {material: ender_pearl, amount: 8}
       - {material: cobweb, amount: 16}
       - flint_and_steel
+      - water_bucket
     inventory:
       - {material: cobblestone, amount: 64}
       - totem_of_undying
@@ -300,6 +302,7 @@ kits:
       - {material: cobweb, amount: 16}
       - {material: rail, amount: 16}
       - flint_and_steel
+      - water_bucket
     inventory:
       - {material: cobblestone, amount: 64}
       - tnt_minecart
@@ -332,6 +335,7 @@ kits:
       - {material: ender_pearl, amount: 16}
       - {material: mace, enchants: {density: 3}}
       - {material: wind_charge, amount: 64}
+      - water_bucket
     inventory:
       - elytra
       - {material: firework_rocket, amount: 64}
@@ -364,6 +368,7 @@ kits:
       - {material: cobweb, amount: 64}
       - {material: rail, amount: 64}
       - flint_and_steel
+      - water_bucket
     inventory:
       - elytra
       - {material: firework_rocket, amount: 64}
@@ -441,6 +446,7 @@ kits:
       - {material: cobweb, amount: 64}
       - {material: rail, amount: 64}
       - flint_and_steel
+      - water_bucket
     inventory:
       - elytra
       - {material: firework_rocket, amount: 64}
@@ -487,6 +493,7 @@ kits:
       - {material: rail, amount: 16}
       - {material: firework_rocket, amount: 64}
       - {material: ender_pearl, amount: 16}
+      - water_bucket
     inventory:
       - elytra
       - {material: firework_rocket, amount: 64}
