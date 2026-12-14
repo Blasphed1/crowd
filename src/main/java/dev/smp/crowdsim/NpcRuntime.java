@@ -2636,7 +2636,7 @@ public final class NpcRuntime {
         }
     }
 
-    private static void applyKitStats(CrowdState state, int slot, LoadoutRegistry.Kit kit) {
+    private void applyKitStats(CrowdState state, int slot, LoadoutRegistry.Kit kit) {
         state.loadoutId[slot] = kit.id();
         state.armorPoints[slot] = kit.armorPoints();
         state.armorToughness[slot] = kit.armorToughness();
@@ -2652,7 +2652,7 @@ public final class NpcRuntime {
         state.freezeImmune[slot] = (byte) (kit.freezeImmune() ? 1 : 0);
         state.hasShield[slot] = (byte) (kit.shield() ? 1 : kit.hotbarShield() ? 2 : 0);
         Supplies supplies = kit.supplies();
-        state.potsCarried[slot] = (byte) supplies.pots();
+        state.potsCarried[slot] = (byte) (isNull(slot) ? 0 : supplies.pots());
         state.pearlsCarried[slot] = (byte) supplies.pearls();
         state.websCarried[slot] = (byte) supplies.webs();
         state.cartsCarried[slot] = (byte) supplies.carts();

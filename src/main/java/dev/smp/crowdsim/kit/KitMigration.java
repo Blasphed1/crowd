@@ -9,7 +9,7 @@ import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.file.YamlConfiguration;
 
 public final class KitMigration {
-    public static final int VERSION = 12, PROFILES = 5;    private static final Set<String> TAKEN_OUT = Set.of("end_crystal", "respawn_anchor", "glowstone", "crossbow");
+    public static final int VERSION = 13, PROFILES = 5;    private static final Set<String> TAKEN_OUT = Set.of("end_crystal", "respawn_anchor", "glowstone", "crossbow");
 
     private static final Map<String, String> WEAKER_TIERS = Map.of(
             "null_soldier", "ht4:20, lt3:30, ht3:30, lt2:15, ht2:4, lt1:1",
@@ -33,6 +33,7 @@ public final class KitMigration {
             if (was < 10) upgradeWraithMaceAndAxe(kits);
             if (was < 11) ensureAllFighterAxes(kits);
             if (was < 12) normalizeNullKits(kits);
+            if (was < 13) stripNullHealingPots(kits);
             giveBuffs(kits);
             return true;
         }
@@ -65,8 +66,34 @@ public final class KitMigration {
         upgradeWraithMaceAndAxe(kits);
         ensureAllFighterAxes(kits);
         normalizeNullKits(kits);
+        stripNullHealingPots(kits);
         giveBuffs(kits);
         return true;
+    }
+
+    private static void stripNullHealingPots(YamlConfiguration kits) {
+        for (String name : new String[] {
+                "null_soldier", "null_shield", "null_commander", "creeper_commander",
+                "null_general", "general_ash", "general_vant", "null_mace", "null_spear", "wraith"
+        }) {
+            if (!kits.contains("kits." + name)) continue;
+            for (String list : new String[] {"hotbar", "inventory"}) {
+                List<?> items = kits.getList("kits." + name + "." + list);
+                if (items == null) continue;
+                List<Object> cleaned = new ArrayList<>(items.size());
+                for (Object item : items) {
+                    if (isHealingPotion(item)) continue;
+                    cleaned.add(item);
+                }
+                kits.set("kits." + name + "." + list, cleaned);
+            }
+        }
+    }
+
+    private static boolean isHealingPotion(Object item) {
+        String potion = item instanceof Map<?, ?> map ? String.valueOf(map.get("potion"))
+                : item instanceof ConfigurationSection s ? s.getString("potion", "") : "";
+        return potion.contains("healing");
     }
 
     private static void normalizeNullKits(YamlConfiguration kits) {
