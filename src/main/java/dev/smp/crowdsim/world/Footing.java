@@ -74,8 +74,10 @@ public final class Footing {
                 double cx = Math.max(nx, Math.min(x, nx + 1.0));
                 double cz = Math.max(nz, Math.min(z, nz + 1.0));
                 double distSq = (cx - x) * (cx - x) + (cz - z) * (cz - z);
-                if (distSq > 1.15 * 1.15) continue;
-                if (isUnsafeTrapCell(world, nx, feet, nz, maxSafeDrop)) {
+                if (distSq > 0.72 * 0.72) continue;
+                if (dropsIntoVoid(world, nx, feet, nz)
+                        || world.getBlock(nx, feet, nz) == CollisionKind.HAZARD
+                        || world.getBlock(nx, feet - 1, nz) == CollisionKind.HAZARD) {
                     return true;
                 }
             }

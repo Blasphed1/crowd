@@ -1349,10 +1349,10 @@ public final class HumanMovementKernel {
                 double ringJitter = (((in.entityId[actor] * 0x9E3779B9 + (int) (tick / 35L) * 0x85EBCA6B) >>> 24) / 255.0 - 0.5) * 0.45;
                 double closeTo = Math.max(0.9, (pressing || targetBusy ? Math.min(1.6, reach - 0.9) : reach - 0.5) + ringJitter);
                 boolean justLandedHit = in.attackCooldown[actor] >= Math.max(2, out.attackCooldownPeriod[actor] - 1);
-                boolean sTapWindow = justLandedHit && distance <= reach + 0.65 && !flankingShield
+                boolean sTapWindow = justLandedHit && distance <= reach + 0.5 && !flankingShield
                         && (in.speedTicks[actor] > 0 || (in.swings[actor] & 1) == 0);
-                boolean spacingJab = !pressing && !targetIsBlocking && out.attackCooldown[actor] > 2
-                        && distance <= reach + 0.35 && distance >= 1.1;
+                boolean spacingJab = !pressing && !targetIsBlocking && !flankingShield
+                        && out.attackCooldown[actor] > 3 && distance <= reach && distance >= 1.1;
                 if (shieldingArrows && !noSlowdown) {
                     speed = 2.2;
                     out.flags[actor] &= ~CrowdState.SPRINTING;
@@ -1368,7 +1368,8 @@ public final class HumanMovementKernel {
                     speed = SPRINT_SPEED;
                     out.flags[actor] |= CrowdState.SPRINTING;
                 } else if (distance > closeTo) {
-                    speed = (in.flags[actor] & CrowdState.SPRINTING) != 0 ? SPRINT_SPEED : WALK_SPEED;
+                    speed = SPRINT_SPEED;
+                    out.flags[actor] |= CrowdState.SPRINTING;
                 } else {
                     speed = distance < 1.6 + ringJitter * 0.5 ? -1.5 : 0.0;
                     out.flags[actor] &= ~CrowdState.SPRINTING;
@@ -1580,7 +1581,7 @@ public final class HumanMovementKernel {
         moveX += separationCoreX * CORE_PUSH;
         moveZ += separationCoreZ * CORE_PUSH;
 
-        if (pvpActor && (in.habits[actor] & (Habits.SNEAK | Habits.CROUCH_SPAM)) != 0) {
+        if (pvpActor) {
             out.flags[actor] &= ~CrowdState.CROUCHING;
         }
         if (!noSlowdown && (in.habits[actor] & Habits.SNEAK) != 0 && aware && !retreating && !healing
@@ -1618,7 +1619,7 @@ public final class HumanMovementKernel {
             double rightZ = fwdX;
             double forward = moveX * fwdX + moveZ * fwdZ;
             double right = moveX * rightX + moveZ * rightZ;
-            if (forward <= 0.0 || forward / rawMoveLen < 0.78) {
+            if (forward <= 0.0 || forward / rawMoveLen < 0.55) {
                 out.flags[actor] &= ~CrowdState.SPRINTING;
             }
             boolean webSlow = (in.flags[actor] & CrowdState.IN_COBWEB) != 0;
@@ -1717,7 +1718,7 @@ public final class HumanMovementKernel {
                     }
                 }
             }
-            if (redirected) out.flags[actor] &= ~CrowdState.SPRINTING;
+            if (redirected && moveX == 0.0 && moveZ == 0.0) out.flags[actor] &= ~CrowdState.SPRINTING;
             if (redirected && wanderActor && !aware) out.wanderDecisionTicks[actor] = 0;
         }
 
