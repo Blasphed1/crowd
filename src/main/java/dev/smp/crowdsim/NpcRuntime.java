@@ -386,6 +386,7 @@ public final class NpcRuntime {
         if (dead && creditNames[slot] != null && tick - creditTick[slot] <= 100) leaderboard.credit(creditNames[slot]);
         int id = state.entityId[slot];
         if ((events & NpcDamage.EVENT_PEARL) != 0 && state.pearlTimer[slot] > 0) throwPearl(state, slot);
+        if ((events & NpcDamage.EVENT_POT_HOLD) != 0) holdPotionInHand(state, slot);
         if ((events & NpcDamage.EVENT_POT_DRAW) != 0) throwPotion(state, slot);
         if ((events & NpcDamage.EVENT_BUFF_DRAW) != 0) throwBuff(state, slot);
         if ((events & NpcDamage.EVENT_POT) != 0) restoreHand(state, slot);
@@ -455,6 +456,25 @@ public final class NpcRuntime {
         if (dead) dropInventory(state, slot);
     }
 
+    private void holdPotionInHand(CrowdState state, int slot) {
+        var nmsType = state.potTimer[slot] > 0
+                ? net.minecraft.world.item.alchemy.Potions.STRONG_HEALING
+                : switch (state.buffKind[slot]) {
+                    case CrowdState.BUFF_STRENGTH -> net.minecraft.world.item.alchemy.Potions.STRONG_STRENGTH;
+                    case CrowdState.BUFF_SPEED -> net.minecraft.world.item.alchemy.Potions.STRONG_SWIFTNESS;
+                    default -> net.minecraft.world.item.alchemy.Potions.LONG_FIRE_RESISTANCE;
+                };
+        var nmsPotion = net.minecraft.world.item.alchemy.PotionContents.createItemStack(
+                net.minecraft.world.item.Items.SPLASH_POTION, nmsType);
+        int id = state.entityId[slot];
+        for (int v = 0; v < MAX_VIEWERS; v++) {
+            Player viewer = viewers[v];
+            if (viewer == null || !viewer.isOnline() || viewerStates[v] == null
+                    || !viewerStates[v].isVisible(slot, id)) continue;
+            send(viewer, packets.mainHand(id, nmsPotion));
+        }
+    }
+
     private void throwBuff(CrowdState state, int slot) {
         var nmsType = switch (state.buffKind[slot]) {
             case CrowdState.BUFF_STRENGTH -> net.minecraft.world.item.alchemy.Potions.STRONG_STRENGTH;
@@ -496,22 +516,25 @@ public final class NpcRuntime {
         }
         handsToRestore.add(new long[] {slot, id, tick + 6});
 
-        float throwPitch = Math.max(70.0f, state.pitch[slot]);
+        float throwPitch = Math.max(60.0f, Math.min(78.0f, state.pitch[slot]));
         double yawRad = Math.toRadians(state.yaw[slot]);
         double pitchRad = Math.toRadians(throwPitch);
         double cosPitch = Math.cos(pitchRad);
-        double speed = 0.5;
+        double dirX = -Math.sin(yawRad);
+        double dirZ = Math.cos(yawRad);
+        double speed = 0.46;
         org.bukkit.Location spawnAt = new org.bukkit.Location(
-                world, state.x[slot], state.y[slot] + 1.45, state.z[slot], state.yaw[slot], throwPitch);
+                world, state.x[slot] + dirX * 0.25, state.y[slot] + 1.5, state.z[slot] + dirZ * 0.25,
+                state.yaw[slot], throwPitch);
         org.bukkit.util.Vector velocity = new org.bukkit.util.Vector(
-                -Math.sin(yawRad) * cosPitch * speed + state.vx[slot] / 20.0 * 0.5,
-                -Math.sin(pitchRad) * speed - 0.05,
-                Math.cos(yawRad) * cosPitch * speed + state.vz[slot] / 20.0 * 0.5);
+                dirX * cosPitch * speed + state.vx[slot] / 20.0 * 0.6,
+                -Math.sin(pitchRad) * speed,
+                dirZ * cosPitch * speed + state.vz[slot] / 20.0 * 0.6);
         world.spawn(spawnAt, org.bukkit.entity.SplashPotion.class, entity -> {
             entity.setItem(bukkitPotion);
             entity.setVelocity(velocity);
         });
-        world.playSound(spawnAt, org.bukkit.Sound.ENTITY_SPLASH_POTION_THROW, 0.5f, 1.0f);
+        world.playSound(spawnAt, org.bukkit.Sound.ENTITY_SPLASH_POTION_THROW, 0.6f, 1.0f);
     }
 
     private void restoreHand(CrowdState state, int slot) {
@@ -3166,6 +3189,25 @@ public final class NpcRuntime {
                 || hasClearRay(world, eyeX, eyeY, eyeZ, tx, targetFeet + target.getEyeHeight(), tz);
     }
 
+    private static boolean isEntireBodyInCobweb(org.bukkit.World world,
+                                                double minX, double minY, double minZ,
+                                                double maxX, double maxY, double maxZ) {
+        int bx0 = (int) Math.floor(minX + 1.0e-4), bx1 = (int) Math.floor(maxX - 1.0e-4);
+        int by0 = (int) Math.floor(minY + 1.0e-4), by1 = (int) Math.floor(maxY - 1.0e-4);
+        int bz0 = (int) Math.floor(minZ + 1.0e-4), bz1 = (int) Math.floor(maxZ - 1.0e-4);
+        for (int bx = bx0; bx <= bx1; bx++) {
+            for (int bz = bz0; bz <= bz1; bz++) {
+                if (!world.isChunkLoaded(bx >> 4, bz >> 4)) return false;
+                for (int by = by0; by <= by1; by++) {
+                    if (world.getBlockAt(bx, by, bz).getType() != org.bukkit.Material.COBWEB) {
+                        return false;
+                    }
+                }
+            }
+        }
+        return true;
+    }
+
     private void applyAttackIntents(CrowdState state) {
         for (int i = 0; i < spawner.activeCount(); i++) {
             if ((state.flags[i] & CrowdState.ATTACK_INTENT) == 0) continue;
@@ -3185,6 +3227,9 @@ public final class NpcRuntime {
                         state.entityId[i] * 31L + ((state.swings[i] - 1) & 0xff));
                 if (!CombatHitRules.withinReach(eyeX, eyeY, eyeZ, target.getX(), target.getY(), target.getZ(),
                         attackReach)) continue;
+                var targetBox = target.getBoundingBox();
+                if (isEntireBodyInCobweb(player.getWorld(), targetBox.minX, targetBox.minY, targetBox.minZ,
+                        targetBox.maxX, targetBox.maxY, targetBox.maxZ)) continue;
                 if (!hasAttackLineOfSight(player.getWorld(), eyeX, eyeY, eyeZ, target)) continue;
                 if (target.level() instanceof ServerLevel level) {
                     int hotbar = state.hotbarSlot[i] & 0xff;

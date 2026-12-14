@@ -7,7 +7,8 @@ public final class EnvironmentRules {
     public static final int IN_LAVA = 1, IN_FIRE = 2, IN_SOUL_FIRE = 4, ON_CAMPFIRE = 8, ON_SOUL_CAMPFIRE = 16,
             CACTUS = 32, BERRY_BUSH = 64, HOT_FLOOR = 128, IN_WATER = 256, EYE_IN_WATER = 512,
             IN_WALL = 1_024, POWDER_SNOW = 2_048, COBWEB = 4_096, ON_HAY = 8_192, ON_BED = 16_384,
-            ON_SLIME = 32_768, CLIMBABLE = 65_536, ON_STALAGMITE = 131_072, WITHER_ROSE = 262_144;
+            ON_SLIME = 32_768, CLIMBABLE = 65_536, ON_STALAGMITE = 131_072, WITHER_ROSE = 262_144,
+            ALL_COBWEB = 524_288;
     private static final int FROZEN_TICKS = 140;
 
     private EnvironmentRules() { }
@@ -30,6 +31,8 @@ public final class EnvironmentRules {
         } else {
             state.flags[slot] &= ~CrowdState.IN_COBWEB;
         }
+        if ((contacts & ALL_COBWEB) != 0) state.flags[slot] |= CrowdState.ALL_IN_COBWEB;
+        else state.flags[slot] &= ~CrowdState.ALL_IN_COBWEB;
         if (state.windLaunch[slot] != 0.0 && state.landedFall[slot] > 0.0f) {
             state.landedFall[slot] = (float) Math.min(state.landedFall[slot],
                     Math.max(0.0, state.windLaunch[slot] - 1.0 - state.y[slot]));

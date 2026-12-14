@@ -20,6 +20,7 @@ public final class CrowdState {
 
     public static final int NEUTRAL = 16_384;
     public static final int IN_COBWEB = 32_768;
+    public static final int ALL_IN_COBWEB = 65_536;
 
     public static final int CALM_TICKS = 200;
     public static final int REACTION_BUFFER_SIZE = 8;

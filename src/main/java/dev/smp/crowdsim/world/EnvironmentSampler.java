@@ -21,12 +21,20 @@ public final class EnvironmentSampler {
         if (level.getChunkIfLoaded(centerX >> 4, centerZ >> 4) == null) return UNLOADED;
         int contacts = 0;
         int minY = floor(y - TOUCH), maxY = floor(y + HEIGHT + TOUCH);
+        int bodyCells = 0, webCells = 0;
         for (int blockX = floor(x - HALF_WIDTH - TOUCH); blockX <= floor(x + HALF_WIDTH + TOUCH); blockX++) {
             for (int blockZ = floor(z - HALF_WIDTH - TOUCH); blockZ <= floor(z + HALF_WIDTH + TOUCH); blockZ++) {
                 LevelChunk chunk = level.getChunkIfLoaded(blockX >> 4, blockZ >> 4);
                 if (chunk == null) continue;
                 for (int blockY = minY; blockY <= maxY; blockY++) {
                     BlockState block = chunk.getBlockState(cursor.set(blockX, blockY, blockZ));
+                    boolean bodyCell = x + HALF_WIDTH - 1.0e-4 > blockX && x - HALF_WIDTH + 1.0e-4 < blockX + 1
+                            && z + HALF_WIDTH - 1.0e-4 > blockZ && z - HALF_WIDTH + 1.0e-4 < blockZ + 1
+                            && y + HEIGHT - 0.05 > blockY && y + 0.05 < blockY + 1;
+                    if (bodyCell) {
+                        bodyCells++;
+                        if (block.is(Blocks.COBWEB)) webCells++;
+                    }
                     if (block.isAir()) continue;
 
                     if (block.is(Blocks.CACTUS)) contacts |= EnvironmentRules.CACTUS;
@@ -72,6 +80,7 @@ public final class EnvironmentSampler {
                 contacts |= EnvironmentRules.EYE_IN_WATER;
             if (eye.isSuffocating(level, cursor)) contacts |= EnvironmentRules.IN_WALL;
         }
+        if (bodyCells > 0 && webCells == bodyCells) contacts |= EnvironmentRules.ALL_COBWEB;
         return contacts;
     }
 

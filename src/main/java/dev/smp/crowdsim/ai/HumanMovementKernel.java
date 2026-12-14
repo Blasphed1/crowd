@@ -478,7 +478,7 @@ public final class HumanMovementKernel {
             if (timer > 0) {
                 throwingBuff = true;
                 if (timer == 1) {
-                    if (in.pitch[actor] >= 60.0f) {
+                    if (in.pitch[actor] >= 55.0f) {
                         out.buffTimer[actor] = -BUFF_PAUSE_TICKS;
                         out.buffsUsed[actor]++;
                         out.damageEvents[actor] |= NpcDamage.EVENT_BUFF_DRAW;
@@ -579,7 +579,7 @@ public final class HumanMovementKernel {
             if (timer > 0) {
                 potting = true;
                 if (timer == 1) {
-                    if (in.pitch[actor] >= 60.0f) {
+                    if (in.pitch[actor] >= 55.0f) {
                         out.potsUsed[actor]++;
                         out.damageEvents[actor] |= NpcDamage.EVENT_POT_DRAW;
                         out.potTimer[actor] = -14;
@@ -594,6 +594,7 @@ public final class HumanMovementKernel {
             } else if (in.health[actor] <= potBelow(in, actor) && in.potsUsed[actor] < allowance(in, actor, pots, in.potsCarried)) {
                 potting = true;
                 out.potTimer[actor] = 6;
+                out.damageEvents[actor] |= NpcDamage.EVENT_POT_HOLD;
             }
         }
         boolean buffing = throwingBuff;
@@ -610,6 +611,7 @@ public final class HumanMovementKernel {
                 buffing = true;
                 out.buffTimer[actor] = BUFF_THROW_TICKS;
                 out.buffKind[actor] = (byte) kind;
+                out.damageEvents[actor] |= NpcDamage.EVENT_POT_HOLD;
             }
         }
         if (potting || buffing) healing = false;
@@ -916,8 +918,6 @@ public final class HumanMovementKernel {
             draw = 0;
         }
         if (potting || buffing) {
-            int potionSlot = findItemKind(in, actor, ItemKinds.POTION);
-            if (potionSlot >= 0) desiredSlot = potionSlot;
             draw = 0;
         }
         if (carting || crystalling) desiredSlot = held;
@@ -925,7 +925,7 @@ public final class HumanMovementKernel {
             desiredSlot = maceSlot;
             draw = 0;
         }
-        if (held != desiredSlot && (hasCombatTarget || healing || potting || buffing || throwing || drawing)) {
+        if (held != desiredSlot && (hasCombatTarget || healing || throwing || drawing) && !potting && !buffing) {
             out.hotbarSlot[actor] = (byte) desiredSlot;
             out.dirtyEquipmentMask[actor] |= 1;
 
@@ -1071,7 +1071,7 @@ public final class HumanMovementKernel {
             if (flat > 1.0e-4) out.desiredYaw[actor] = (float) Math.toDegrees(Math.atan2(-aimX, aimZ));
             out.desiredPitch[actor] = (float) -Math.toDegrees(Math.atan2(aimY, Math.max(1.0e-4, flat)));
         } else if (potting || buffing) {
-            out.desiredPitch[actor] = 86.0f;
+            out.desiredPitch[actor] = 74.0f;
         } else if ((in.flags[actor] & CrowdState.GROUNDED) == 0 && in.vy[actor] < -0.35f
                 && findItemKind(in, actor, ItemKinds.BUCKET) >= 0) {
             out.desiredPitch[actor] = 86.0f;
@@ -2320,7 +2320,8 @@ public final class HumanMovementKernel {
                 continue;
             }
             int target = next.combatTargetSlot[attacker];
-            if (target < 0 || target >= activeCount || !CombatRules.canAttack(current, attacker, target)) {
+            if (target < 0 || target >= activeCount || !CombatRules.canAttack(current, attacker, target)
+                    || (current.flags[target] & CrowdState.ALL_IN_COBWEB) != 0) {
                 continue;
             }
             double tdx = current.x[target] - current.x[attacker];

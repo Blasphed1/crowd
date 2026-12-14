@@ -8,7 +8,7 @@ public final class NpcDamage {
             EVENT_RESPAWN = 16, EVENT_POT = 32, EVENT_PEARL = 64, EVENT_PEARL_LAND = 128, EVENT_CART = 256, EVENT_POT_DRAW = 512, EVENT_BOW_DRAW = 1024, EVENT_SHOOT = 2048, EVENT_PILLAR = 4096,
             EVENT_CRYSTAL = 8192, EVENT_CRYSTAL_BLAST = 16384, EVENT_WIND = 32768, EVENT_SMASH = 65536,
             EVENT_ROCKET = 131072, EVENT_BUFF_DRAW = 262144, EVENT_CREEPER = 524288, EVENT_WEB = 1_048_576, EVENT_DIG = 2_097_152,
-            EVENT_CRIT = 4_194_304, EVENT_SWEEP = 8_388_608;
+            EVENT_CRIT = 4_194_304, EVENT_SWEEP = 8_388_608, EVENT_POT_HOLD = 16_777_216;
 
     public static final int EXTERNAL = -2;
     public static final float MAX_HEALTH = 20.0f;
@@ -110,14 +110,40 @@ public final class NpcDamage {
 
     private static void applyTotemEffects(CrowdState state, int slot) {
         state.fireTicks[slot] = 0;
-        state.poisonTicks[slot] = 0;
-        state.witherTicks[slot] = 0;
-        state.resistanceTicks[slot] = 0;
+        clearPotionEffects(state, slot);
         state.regenTicks[slot] = 900;
         state.regenAmplifier[slot] = 1;
         state.fireResistTicks[slot] = 800;
         state.absorption[slot] = 8.0f;
         state.absorptionTicks[slot] = 100;
+    }
+
+    private static void clearPotionEffects(CrowdState state, int slot) {
+        state.resistanceTicks[slot] = 0;
+        state.resistanceAmplifier[slot] = 0;
+        state.strengthTicks[slot] = 0;
+        state.strengthAmplifier[slot] = 0;
+        state.speedTicks[slot] = 0;
+        state.speedAmplifier[slot] = 0;
+        state.slownessTicks[slot] = 0;
+        state.slownessAmplifier[slot] = 0;
+        state.weaknessTicks[slot] = 0;
+        state.weaknessAmplifier[slot] = 0;
+        state.jumpBoostTicks[slot] = 0;
+        state.jumpBoostAmplifier[slot] = 0;
+        state.hasteTicks[slot] = 0;
+        state.hasteAmplifier[slot] = 0;
+        state.miningFatigueTicks[slot] = 0;
+        state.miningFatigueAmplifier[slot] = 0;
+        state.slowFallingTicks[slot] = 0;
+        state.blindnessTicks[slot] = 0;
+        state.regenTicks[slot] = 0;
+        state.regenAmplifier[slot] = 0;
+        state.poisonTicks[slot] = 0;
+        state.poisonAmplifier[slot] = 0;
+        state.witherTicks[slot] = 0;
+        state.witherAmplifier[slot] = 0;
+        state.fireResistTicks[slot] = 0;
     }
 
     public static boolean knocksBack(int outcome) { return outcome >= DAMAGED; }
