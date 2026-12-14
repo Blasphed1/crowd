@@ -140,9 +140,12 @@ public final class Perception {
         if (index < 0 || passedOver(players, index, in.rank[actor])) return false;
         int previous = in.focusSlot[actor];
         if (previous >= 0 && previous < activeCount && watchers[previous] > 0) watchers[previous]--;
+        boolean changed = in.focusPlayerId[actor] != player || previous >= 0;
         out.focusSlot[actor] = -1;
         out.focusPlayerId[actor] = player;
-        out.noticeTicks[actor] = 0;
+        out.noticeTicks[actor] = changed
+                ? reactionDelay(in, actor, players, playerCount, -1, player)
+                : Math.max(0, in.noticeTicks[actor] - 1);
         out.unseenTicks[actor] = 0;
         out.seenX[actor] = players.x[index];
         out.seenY[actor] = players.y[index];
@@ -329,7 +332,9 @@ public final class Perception {
         }
         out.focusSlot[actor] = -1;
         out.focusPlayerId[actor] = players.entityId[chosen];
-        out.noticeTicks[actor] = 0;
+        out.noticeTicks[actor] = before != chosen
+                ? reactionDelay(in, actor, players, playerCount, -1, players.entityId[chosen])
+                : Math.max(0, in.noticeTicks[actor] - 1);
         out.unseenTicks[actor] = 0;
         out.seenX[actor] = players.x[chosen];
         out.seenY[actor] = players.y[chosen];
