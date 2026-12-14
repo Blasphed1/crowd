@@ -656,6 +656,83 @@ public final class WorldDamageRouter implements Listener {
         return type == Material.TNT || type == Material.RESPAWN_ANCHOR || org.bukkit.Tag.BEDS.isTagged(type);
     }
 
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onEntityPlacementGuard(org.bukkit.event.entity.EntityPlaceEvent event) {
+        if (runtime.actorSlots() == 0) return;
+        org.bukkit.entity.Entity entity = event.getEntity();
+        int worldIndex = runtime.worldIndex(((CraftWorld) entity.getWorld()).getHandle());
+        if (entity instanceof EnderCrystal) {
+            int bx = (int) Math.floor(entity.getX());
+            int by = (int) Math.floor(entity.getY());
+            int bz = (int) Math.floor(entity.getZ());
+            if (overlapsActiveNpc(worldIndex, bx, by, bz, bx + 1.0, by + 1.0, bz + 1.0)) {
+                event.setCancelled(true);
+            }
+            return;
+        }
+        if (!(entity instanceof org.bukkit.entity.ArmorStand || entity instanceof org.bukkit.entity.Boat)) return;
+        org.bukkit.util.BoundingBox box = entity.getBoundingBox();
+        if (overlapsActiveNpc(worldIndex, box.getMinX(), box.getMinY(), box.getMinZ(),
+                box.getMaxX(), box.getMaxY(), box.getMaxZ())) {
+            event.setCancelled(true);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onBlockPlacementGuard(org.bukkit.event.block.BlockPlaceEvent event) {
+        if (runtime.actorSlots() == 0) return;
+        org.bukkit.block.Block placed = event.getBlockPlaced();
+        int worldIndex = runtime.worldIndex(((CraftWorld) placed.getWorld()).getHandle());
+        if (overlapsBlockShape(worldIndex, placed)) {
+            event.setCancelled(true);
+            return;
+        }
+        if (event instanceof org.bukkit.event.block.BlockMultiPlaceEvent multi) {
+            for (org.bukkit.block.BlockState replaced : multi.getReplacedBlockStates()) {
+                org.bukkit.block.Block other = replaced.getBlock();
+                if (other.getX() == placed.getX() && other.getY() == placed.getY()
+                        && other.getZ() == placed.getZ()) continue;
+                if (overlapsBlockShape(worldIndex, other)) {
+                    event.setCancelled(true);
+                    return;
+                }
+            }
+        }
+    }
+
+    private boolean overlapsBlockShape(int worldIndex, org.bukkit.block.Block block) {
+        java.util.Collection<org.bukkit.util.BoundingBox> boxes = block.getCollisionShape().getBoundingBoxes();
+        if (boxes.isEmpty()) return false;
+        int bx = block.getX(), by = block.getY(), bz = block.getZ();
+        for (org.bukkit.util.BoundingBox box : boxes) {
+            if (overlapsActiveNpc(worldIndex, bx + box.getMinX(), by + box.getMinY(), bz + box.getMinZ(),
+                    bx + box.getMaxX(), by + box.getMaxY(), bz + box.getMaxZ())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean overlapsActiveNpc(int worldIndex, double minX, double minY, double minZ,
+                                      double maxX, double maxY, double maxZ) {
+        if (worldIndex < 0) return false;
+        CrowdState state = runtime.state();
+        ActorSpatialGrid grid = runtime.grid();
+        for (int cellX = ActorSpatialGrid.cell(minX - 0.5); cellX <= ActorSpatialGrid.cell(maxX + 0.5); cellX++) {
+            for (int cellZ = ActorSpatialGrid.cell(minZ - 0.5); cellZ <= ActorSpatialGrid.cell(maxZ + 0.5); cellZ++) {
+                for (int slot = grid.firstInCell(worldIndex, cellX, cellZ); slot >= 0; slot = grid.nextInCell(slot)) {
+                    if ((state.flags[slot] & (CrowdState.ACTIVE | CrowdState.DEAD)) != CrowdState.ACTIVE) continue;
+                    if (state.x[slot] + 0.3 > minX && state.x[slot] - 0.3 < maxX
+                            && state.y[slot] + 1.8 > minY && state.y[slot] < maxY
+                            && state.z[slot] + 0.3 > minZ && state.z[slot] - 0.3 < maxZ) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onEntityPlaced(org.bukkit.event.entity.EntityPlaceEvent event) {
         if (event.getPlayer() != null) placedEntities.put(event.getEntity(), event.getPlayer().getUniqueId());
