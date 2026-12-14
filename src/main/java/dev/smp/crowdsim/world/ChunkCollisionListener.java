@@ -23,8 +23,10 @@ import org.bukkit.event.block.BlockPhysicsEvent;
 import org.bukkit.event.block.BlockPlaceEvent;
 import org.bukkit.event.block.BlockPistonExtendEvent;
 import org.bukkit.event.block.BlockPistonRetractEvent;
+import org.bukkit.event.block.BlockRedstoneEvent;
 import org.bukkit.event.entity.EntityChangeBlockEvent;
 import org.bukkit.event.entity.EntityExplodeEvent;
+import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.world.ChunkLoadEvent;
 import org.bukkit.event.world.ChunkUnloadEvent;
 
@@ -199,6 +201,20 @@ public final class ChunkCollisionListener implements Listener {
         markBlock(event.getBlock());
     }
 
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onPlayerInteract(PlayerInteractEvent event) {
+        requireMainThread();
+        if (event.getClickedBlock() != null) {
+            markBlock(event.getClickedBlock());
+        }
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onBlockRedstone(BlockRedstoneEvent event) {
+        requireMainThread();
+        markBlock(event.getBlock());
+    }
+
     public CollisionWorldCache cacheFor(World world) {
         registerWorld(world);
         return worlds.computeIfAbsent(world.getUID(), ignored -> new CollisionWorldCache());
@@ -298,13 +314,21 @@ public final class ChunkCollisionListener implements Listener {
         if (material.isAir()) {
             return CollisionKind.EMPTY;
         }
-        if (material == Material.LAVA || material == Material.FIRE || material == Material.SOUL_FIRE) {
+        if (material == Material.LAVA || material == Material.FIRE || material == Material.SOUL_FIRE
+                || material == Material.POWDER_SNOW) {
             return CollisionKind.HAZARD;
         }
         if (material == Material.WATER) {
             return CollisionKind.FLUID;
         }
-        if (block.isPassable() || material == Material.COBWEB || material == Material.POWDER_SNOW) {
+        org.bukkit.block.data.BlockData data = block.getBlockData();
+        if (data instanceof org.bukkit.block.data.type.TrapDoor trapDoor && trapDoor.isOpen()) {
+            return CollisionKind.HAZARD;
+        }
+        if (data instanceof org.bukkit.block.data.Openable openable && openable.isOpen()) {
+            return CollisionKind.EMPTY;
+        }
+        if (block.isPassable() || material == Material.COBWEB) {
             return CollisionKind.EMPTY;
         }
         double maxY = 0.0;

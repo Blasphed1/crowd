@@ -1738,15 +1738,17 @@ public final class HumanMovementKernel {
             float desiredVx = in.vx[actor] + ((float) moveX - in.vx[actor]) * alpha;
             float desiredVz = in.vz[actor] + ((float) moveZ - in.vz[actor]) * alpha;
             boolean nearVoid = (in.flags[actor] & CrowdState.GROUNDED) != 0 && collision != null
-                    && Footing.nearVoidEdge(collision, in.x[actor], in.y[actor], in.z[actor]);
+                    && Footing.nearTrapOrDropEdge(collision, in.x[actor], in.y[actor], in.z[actor], drop);
             if (nearVoid) {
                 out.flags[actor] |= CrowdState.CROUCHING;
                 out.flags[actor] &= ~(CrowdState.SPRINTING | CrowdState.JUMP_REQUESTED);
                 int fy = floorBlock(in.y[actor] + 0.1);
-                if (Footing.dropsIntoVoid(collision, floorBlock(in.x[actor] + desiredVx * dt), fy, floorBlock(in.z[actor]))) {
+                double probeX = in.x[actor] + desiredVx * Math.max(dt, 0.15);
+                double probeZ = in.z[actor] + desiredVz * Math.max(dt, 0.15);
+                if (Footing.isUnsafeTrapCell(collision, floorBlock(probeX), fy, floorBlock(in.z[actor]), drop)) {
                     desiredVx = 0.0f;
                 }
-                if (Footing.dropsIntoVoid(collision, floorBlock(in.x[actor]), fy, floorBlock(in.z[actor] + desiredVz * dt))) {
+                if (Footing.isUnsafeTrapCell(collision, floorBlock(in.x[actor]), fy, floorBlock(probeZ), drop)) {
                     desiredVz = 0.0f;
                 }
             }

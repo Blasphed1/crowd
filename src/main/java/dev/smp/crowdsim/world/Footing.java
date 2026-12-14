@@ -59,6 +59,10 @@ public final class Footing {
     }
 
     public static boolean nearVoidEdge(CollisionWorldCache world, double x, double y, double z) {
+        return nearTrapOrDropEdge(world, x, y, z, SAFE_DROP);
+    }
+
+    public static boolean nearTrapOrDropEdge(CollisionWorldCache world, double x, double y, double z, int maxSafeDrop) {
         if (world == null) return false;
         int feet = (int) Math.floor(y + 0.1);
         int bx = (int) Math.floor(x), bz = (int) Math.floor(z);
@@ -70,12 +74,30 @@ public final class Footing {
                 double cx = Math.max(nx, Math.min(x, nx + 1.0));
                 double cz = Math.max(nz, Math.min(z, nz + 1.0));
                 double distSq = (cx - x) * (cx - x) + (cz - z) * (cz - z);
-                if (distSq <= 1.15 * 1.15 && dropsIntoVoid(world, nx, feet, nz)) {
+                if (distSq > 1.15 * 1.15) continue;
+                if (isUnsafeTrapCell(world, nx, feet, nz, maxSafeDrop)) {
                     return true;
                 }
             }
         }
         return false;
+    }
+
+    public static boolean isUnsafeTrapCell(CollisionWorldCache world, int bx, int feetY, int bz, int maxSafeDrop) {
+        if (world == null) return false;
+        if (world.chunk(bx >> 4, bz >> 4) == null) return true;
+        if (dropsIntoVoid(world, bx, feetY, bz)) return true;
+        if (world.getBlock(bx, feetY, bz) == CollisionKind.HAZARD
+                || world.getBlock(bx, feetY - 1, bz) == CollisionKind.HAZARD) {
+            return true;
+        }
+        if (world.isSolid(bx, feetY, bz) || world.isSolid(bx, feetY - 1, bz)) return false;
+        for (int depth = 1; depth <= maxSafeDrop; depth++) {
+            CollisionKind kind = world.getBlock(bx, feetY - depth, bz);
+            if (kind == CollisionKind.HAZARD) return true;
+            if (kind == CollisionKind.SOLID || kind == CollisionKind.FLUID) return false;
+        }
+        return true;
     }
 
     public static boolean isWallAhead(CollisionWorldCache world, double x, double y, double z, double dirX, double dirZ) {
